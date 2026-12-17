@@ -142,6 +142,20 @@ xapian_indexer.rb -v -r -p project_identifier1,project_identifier2
 
 ### Indexing pictures
 
+With `-o` (`--ocr`) the script reads text in png, jpeg, tiff, gif and bmp files with Tesseract and ImageMagick
+(`apt install tesseract-ocr imagemagick`). Each image is read as it is, as a grey copy enlarged 200% (small screen text,
+only for images up to 4 megapixels) and as a grey de-noised copy (photos). This is done once per stemming language.
+
+Omindex does not read a file again as long as it has not changed, so images read by an older version of the script keep
+their old text. To read them again, reset the databases once, which indexes all files again:
+
+```
+ruby xapian_indexer.rb -f -o -X
+```
+
+Images that were skipped because `-o` was not given ("Skipping - unknown MIME type") are read with `-R`
+(`--retry-failed`): `ruby xapian_indexer.rb -f -o -R`.
+
 Omindex supports usage of filters to index binary files. In order to index images containing text, modify the OMINDEX 
 variable in the script as follows. E.g. parse PNG files using tesseract OCR engine:
 

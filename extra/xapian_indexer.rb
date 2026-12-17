@@ -50,10 +50,15 @@ DOCX_FILTER = "--filter='application/vnd.openxmlformats-officedocument.wordproce
               'unzip -p %f word/document.xml | sed -e "s/<\\/w:p>/ /g; s/<[^>]*>//g"\''
 
 # With --ocr, text in images is read with Tesseract (apt install tesseract-ocr tesseract-ocr-<lang>
-# imagemagick). OCR runs twice and both texts are indexed: on the image as it is (best for sharp
-# screenshots with small text) and on a grey, de-noised copy made by ImageMagick (best for photos).
-OCR_COMMAND = '{ tesseract %f - 2>/dev/null; convert %f -colorspace Gray -median 3 png:- 2>/dev/null | ' \
-              'tesseract stdin - 2>/dev/null; }'
+# imagemagick). OCR runs up to three times and all texts are indexed: on the image as it is, on a
+# grey copy enlarged 200% with a white border, read as a single column (small screen text, status
+# bars at the image edge; only for images up to 4 megapixels, so photos are not enlarged) and on a
+# grey, de-noised copy made by ImageMagick (best for photos).
+OCR_COMMAND = '{ tesseract %f - 2>/dev/null; ' \
+              'if [ $(( $(identify -ping -format "%w*%h" %f"[0]" 2>/dev/null || echo 4000001) )) -le 4000000 ]; ' \
+              'then convert %f"[0]" -colorspace Gray -resize 200% -bordercolor white -border 10 png:- 2>/dev/null | ' \
+              'tesseract stdin - --psm 4 2>/dev/null; fi; ' \
+              'convert %f -colorspace Gray -median 3 png:- 2>/dev/null | tesseract stdin - 2>/dev/null; }'
 OCR_FILTERS = %w[image/png image/jpeg image/tiff image/gif image/bmp].map do |mime|
   "--filter='#{mime}:#{OCR_COMMAND}'"
 end.freeze

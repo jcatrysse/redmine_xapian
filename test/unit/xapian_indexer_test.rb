@@ -19,7 +19,8 @@
 
 # extra/xapian_indexer.rb is a script that loads Redmine and starts indexing as soon as it is required, so this test
 # does not load it. It takes the source of convert_to_text from the script and evaluates it in a module whose handler
-# constants point to a stub script. It needs no Redmine and runs on its own: ruby test/unit/xapian_indexer_test.rb
+# constants point to a stub script; the OCR tests take OCR_COMMAND the same way. It needs no Redmine and runs on its
+# own: ruby test/unit/xapian_indexer_test.rb
 
 require 'minitest/autorun'
 require 'shellwords'
@@ -31,6 +32,8 @@ class XapianIndexerTest < Minitest::Test
   INDEXER = File.expand_path('../../extra/xapian_indexer.rb', __dir__)
   UNZIP_BIN = ['/usr/bin/unzip', '/usr/local/bin/unzip'].find { |f| File.executable?(f) }
   ZIP_BIN = ['/usr/bin/zip', '/usr/local/bin/zip'].find { |f| File.executable?(f) }
+  CONVERT_BIN = ['/usr/bin/convert', '/usr/local/bin/convert'].find { |f| File.executable?(f) }
+  OCR_TOOLS = %w[tesseract convert identify].all? { |t| system('which', t, out: File::NULL, err: File::NULL) }
 
   def setup
     @dir = Dir.mktmpdir('xapian_indexer_test')
@@ -189,5 +192,42 @@ class XapianIndexerTest < Minitest::Test
   def test_plain_names_still_convert
     assert_equal "args: --opt #{@dir}/report.pdf -\npdf body", convert('report.pdf', 'pdf body', 'pdf')
     assert_equal "args: --opt #{@dir}/old.doc\ndoc body", convert('old.doc', 'doc body', 'doc')
+  end
+
+  # Runs the indexer's OCR filter on an image the way omindex does: through sh, %f as a quoted path
+  def ocr(image, env = {})
+    src = File.read(INDEXER, encoding: 'UTF-8')
+    filter = Module.new
+    filter.module_eval src[/^OCR_COMMAND = .*?\n(?=OCR_FILTERS)/m]
+    IO.popen(env, ['sh', '-c', filter::OCR_COMMAND.gsub('%f', "'#{image}'")], err: File::NULL, &:read)
+  end
+
+  def test_ocr_reads_small_text_in_a_status_bar
+    skip 'tesseract or imagemagick not installed' unless OCR_TOOLS
+
+    text = ocr(File.expand_path('../fixtures/files/ocr_status_bar.png', __dir__)).downcase.split(/[^a-z]+/)
+    %w[cannot modify configuration settings while scanning].each { |word| assert_includes text, word }
+  end
+
+  def test_ocr_enlarges_small_images_only
+    skip 'imagemagick not installed' unless CONVERT_BIN
+
+    FileUtils.mkdir_p File.join(@dir, 'bin')
+    log = File.join(@dir, 'convert.log')
+    File.write File.join(@dir, 'bin', 'convert'), <<~SH
+      #!/bin/sh
+      echo "$*" >> #{log}
+      exec #{CONVERT_BIN} "$@"
+    SH
+    File.chmod 0o755, File.join(@dir, 'bin', 'convert')
+    env = { 'PATH' => "#{@dir}/bin:#{ENV.fetch('PATH', nil)}" }
+    { 'small.png' => '1000x1000', 'large.png' => '2100x2000' }.each do |name, size|
+      system CONVERT_BIN, '-size', size, 'xc:white', File.join(@dir, name), exception: true
+      ocr File.join(@dir, name), env
+    end
+    calls = File.readlines(log, chomp: true)
+    assert_equal(1, calls.count { |c| c.include?('small.png[0] -colorspace Gray -resize 200%') })
+    assert_equal(0, calls.count { |c| c.include?('large.png[0]') })
+    assert_equal(2, calls.count { |c| c.include?('-median 3') })
   end
 end

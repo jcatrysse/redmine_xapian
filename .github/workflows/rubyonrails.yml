@@ -81,7 +81,7 @@ jobs:
         # Install necessary packages
         run: |
           sudo apt update
-          sudo apt install -y ruby-xapian subversion
+          sudo apt install -y ruby-xapian subversion tesseract-ocr imagemagick
       - name: Clone Redmine
         # Get the latest stable Redmine
         run: svn export http://svn.redmine.org/redmine/branches/7.0-stable/ /opt/redmine
