@@ -23,8 +23,9 @@
 #   -s all    (default) three passes on every image: the image as it is; a grey copy enlarged 200% with a white border,
 #             read as a single column (small screen text, status bars at the image edge; only for images up to
 #             4 megapixels, so photos are not enlarged); a grey, de-noised copy (photos).
-#   -s gated  the image as it is, and only when Tesseract is sure of a word in it one more pass: the enlarged copy for
-#             images up to 4 megapixels, the de-noised copy reduced to at most PIXELS a side for larger ones.
+#   -s gated  the image as it is, and only when Tesseract is sure of a word in it more passes: for images up to
+#             4 megapixels the enlarged and the de-noised copy, as all does, for larger ones the de-noised copy reduced
+#             to at most PIXELS a side.
 #   -m        the largest side of the de-noised copy with gated, default 2560
 #   -t        time limit for the image, 0 (default) for none. A pass still running then is stopped, the text of the
 #             passes that finished is printed and the exit status is 0.
@@ -119,6 +120,8 @@ check_time
 [ -f "$tmp/text.tsv" ] && [ "$(confident_words "$tmp/text.tsv")" -gt 0 ] || exit $s
 if small; then
   enlarged
+  check_time
+  denoised
 else
   denoised "$max_side"
 fi

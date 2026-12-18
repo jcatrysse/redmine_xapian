@@ -443,13 +443,22 @@ class XapianIndexerTest < Minitest::Test
     assert_equal 2, tesseract_calls, 'nothing found, read once'
     assert_match(%r{\A#{Regexp.escape(small)} \S+/text txt tsv\z}, tesseract_log.first)
     words_found [%w[Serial 96.2]]
-    assert_equal "ocrtext pass\n" * 2, ocr(small, env, strategy: 'gated')
-    assert_equal 'stdin - --psm 4', tesseract_log.last
+    assert_equal "ocrtext pass\n" * 3, ocr(small, env, strategy: 'gated')
+    assert_equal ['stdin - --psm 4', 'stdin -'], tesseract_log.last(2)
     assert_equal "ocrtext pass\n" * 2, ocr(large, env, strategy: 'gated', max_side: 1500)
     assert_equal 'stdin -', tesseract_log.last
-    assert_equal 6, tesseract_calls
+    assert_equal 7, tesseract_calls
     assert_equal ["#{small}[0] -colorspace Gray -resize 200% -bordercolor white -border 10 png:-",
+                  "#{small} -colorspace Gray -median 3 png:-",
                   "#{large} -resize 1500x1500> -colorspace Gray -median 3 png:-"], convert_log
+  end
+
+  # Text that only the de-noised copy of a screenshot gives, such as record numbers in a list, is not lost with gated
+  def test_gated_reads_small_images_with_words_as_all_does
+    skip 'tesseract or imagemagick not installed' unless OCR_TOOLS
+
+    shot = synthetic_images.first
+    assert_equal ocr(shot), ocr(shot, strategy: 'gated')
   end
 
   def test_gate_counts_only_confident_words
@@ -462,7 +471,7 @@ class XapianIndexerTest < Minitest::Test
     assert_equal 1, tesseract_calls, 'no confident word of three characters'
     words_found [%w[Serial 59.9], %w[(4711) 60]]
     ocr image, env, strategy: 'gated'
-    assert_equal 3, tesseract_calls, 'one confident word of three characters'
+    assert_equal 4, tesseract_calls, 'one confident word of three characters'
   end
 
   def test_gated_failed_read_keeps_its_exit_status
@@ -547,13 +556,13 @@ class XapianIndexerTest < Minitest::Test
     %w[cannot modify configuration settings while scanning channel calibration controller].each do |word|
       assert_includes words, word
     end
-    assert_equal(['--psm 4'], tesseract_log.drop(1).map { |call| call[/--psm \d/] })
+    assert_equal(['stdin - --psm 4', 'stdin -'], tesseract_log.drop(1))
     assert_equal '', ocr(noise, env, strategy: 'gated').strip
-    assert_equal 3, tesseract_calls, 'the photo without text was read once'
+    assert_equal 4, tesseract_calls, 'the photo without text was read once'
     words = ocr(label, env, strategy: 'gated', max_side: 1200).downcase.split(/[^a-z0-9]+/)
     assert_equal 2, words.count('4711'), 'the label was read twice'
     assert_equal 'stdin -', tesseract_log.last
-    assert_equal 5, tesseract_calls
+    assert_equal 6, tesseract_calls
   end
 
   def test_all_reads_images_as_before
@@ -586,6 +595,6 @@ class XapianIndexerTest < Minitest::Test
       assert_match(/\bocrtext\b/, `xapian-delve -a #{File.join(@dir, lang).shellescape}`)
     end
     assert_operator clock - started, :<, 15, 'the slow image was read for each language'
-    assert_equal 3, tesseract_calls, 'the slow image once, the other one twice, for two languages'
+    assert_equal 4, tesseract_calls, 'the slow image once, the other one three times, for two languages'
   end
 end

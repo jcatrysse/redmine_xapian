@@ -152,19 +152,19 @@ The reading is done by `extra/xapian_ocr.sh`, which the script runs for each ima
 
 * `all` (default): the three reads above on every image, as before.
 * `gated`: the image is read as it is first. When Tesseract is not sure of any word in it (no word of three or more
-  characters with a confidence of 60 or more), the image is not read again. Otherwise it is read once more: images up to
-  4 megapixels (screenshots) as the enlarged copy, larger images (photos) as the de-noised copy, reduced first to at
-  most `--ocr-max-side` pixels a side (default 2560). The de-noised copy is not made of screenshots, where it garbles
-  text the other reads get right.
+  characters with a confidence of 60 or more), the image is not read again. Otherwise images up to 4 megapixels
+  (screenshots) are read as with `all`, as the enlarged and as the de-noised copy, and larger images (photos) once more
+  as the de-noised copy, reduced first to at most `--ocr-max-side` pixels a side (default 2560).
 
 `--ocr-time-limit SECONDS` stops the reading of one image after that time: the text of the reads that finished is
 indexed and the run goes on; with `-v` the script says so. The default is 60 seconds with `gated` and no limit with
 `all`; 0 turns it off. The limit needs `timeout` (coreutils).
 
-Choose `gated` when indexing photos takes too long. On 4 cores, a 12 megapixel photo without text took 10.5 seconds
-with `all` and 2.6 with `gated`, a 12 megapixel photo of a label 7.6 and 2.9 seconds, both with the label's text found,
-and a screenshot 1.4 and 1.2 seconds. What `gated` can miss is text in an image where the first read finds no word at
-all, e.g. a photo with only small or blurred text; try it on a sample of your own images before switching:
+Choose `gated` when indexing photos takes too long. On 4 cores, a 12 megapixel photo without text took 9.6 seconds
+with `all` and 2.7 with `gated`, a 12 megapixel photo of a label 7.5 and 2.7 seconds, both with the label's text found,
+and a screenshot 1.2 seconds with both, with the same text. What `gated` can miss is text in an image where the first
+read finds no word at all, e.g. a photo with only small or blurred text; try it on a sample of your own images before
+switching:
 
 ```
 ruby xapian_indexer.rb -f -o --ocr-strategy gated -v

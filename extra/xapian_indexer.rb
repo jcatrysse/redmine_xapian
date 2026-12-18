@@ -51,8 +51,8 @@ DOCX_FILTER = "--filter='application/vnd.openxmlformats-officedocument.wordproce
               'unzip -p %f word/document.xml | sed -e "s/<\\/w:p>/ /g; s/<[^>]*>//g"\''
 
 # With --ocr, text in images is read with Tesseract (apt install tesseract-ocr tesseract-ocr-<lang> imagemagick) by
-# xapian_ocr.sh, next to this script. --ocr-strategy chooses its passes: all reads each image three times, gated once
-# and a second time only when the first read finds words; see xapian_ocr.sh.
+# xapian_ocr.sh, next to this script. --ocr-strategy chooses its passes: all reads each image three times, gated reads
+# it again only when the first read finds words; see xapian_ocr.sh.
 OCR_SCRIPT = File.expand_path('xapian_ocr.sh', __dir__)
 OCR_MIME_TYPES = %w[image/png image/jpeg image/tiff image/gif image/bmp].freeze
 # Omindex runs once per stemming language, so the text read from an image is kept for the rest of the run in the
@@ -178,7 +178,7 @@ optparse = OptionParser.new do |opts|
   end
   opts.on('-o', '--ocr', 'read text in images with Tesseract OCR (png, jpeg, tiff, gif, bmp)') { ocr = true }
   opts.on('--ocr-strategy STRATEGY', %w[all gated],
-          'with -o: all (default) reads each image three times, gated once more only when it finds words') do |s|
+          'with -o: all (default) reads each image three times, gated again only when it finds words') do |s|
     ocr_strategy = s
   end
   opts.on('--ocr-max-side PIXELS', Integer,
