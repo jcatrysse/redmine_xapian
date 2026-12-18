@@ -21,6 +21,7 @@
 
 require 'optparse'
 require 'shellwords'
+require 'tmpdir'
 
 ########################################################################################################################
 # BEGIN Configuration parameters
@@ -54,11 +55,20 @@ DOCX_FILTER = "--filter='application/vnd.openxmlformats-officedocument.wordproce
 # grey copy enlarged 200% with a white border, read as a single column (small screen text, status
 # bars at the image edge; only for images up to 4 megapixels, so photos are not enlarged) and on a
 # grey, de-noised copy made by ImageMagick (best for photos).
-OCR_COMMAND = '{ tesseract %f - 2>/dev/null; ' \
-              'if [ $(( $(identify -ping -format "%w*%h" %f"[0]" 2>/dev/null || echo 4000001) )) -le 4000000 ]; ' \
-              'then convert %f"[0]" -colorspace Gray -resize 200% -bordercolor white -border 10 png:- 2>/dev/null | ' \
-              'tesseract stdin - --psm 4 2>/dev/null; fi; ' \
-              'convert %f -colorspace Gray -median 3 png:- 2>/dev/null | tesseract stdin - 2>/dev/null; }'
+OCR_PASSES = '{ tesseract %f - 2>/dev/null; ' \
+             'if [ $(( $(identify -ping -format "%w*%h" %f"[0]" 2>/dev/null || echo 4000001) )) -le 4000000 ]; ' \
+             'then convert %f"[0]" -colorspace Gray -resize 200% -bordercolor white -border 10 png:- 2>/dev/null | ' \
+             'tesseract stdin - --psm 4 2>/dev/null; fi; ' \
+             'convert %f -colorspace Gray -median 3 png:- 2>/dev/null | tesseract stdin - 2>/dev/null; }'
+# Omindex runs once per stemming language, so the text read from an image is kept for the rest of the run in the
+# directory REDMINE_XAPIAN_OCR_CACHE, under the SHA-256 of the image's content, and each image is read only once. The
+# text is written to a temporary file and renamed, so a half-written text is never read. A failed read is not kept and
+# keeps its exit status; when the directory is gone (the script has ended) the image is read without it.
+OCR_COMMAND = "o() #{OCR_PASSES}; " \
+              'h=$(sha256sum < %f 2>/dev/null | cut -c1-64); d="$REDMINE_XAPIAN_OCR_CACHE"; c="$d/$h"; ' \
+              'if [ -z "$h" ] || [ ! -d "$d" ]; then o; elif [ -f "$c" ]; then cat "$c"; ' \
+              'else o > "$c.$$"; s=$?; if [ $s -ne 0 ] && [ -d "$d" ]; then rm -f "$c.$$"; exit $s; fi; ' \
+              'mv -f "$c.$$" "$c" 2>/dev/null && cat "$c" 2>/dev/null || o; fi'.freeze
 OCR_FILTERS = %w[image/png image/jpeg image/tiff image/gif image/bmp].map do |mime|
   "--filter='#{mime}:#{OCR_COMMAND}'"
 end.freeze
@@ -496,6 +506,14 @@ def system_or_raise(command, verbose)
   end
 end
 
+# Creates the directory in which OCR_COMMAND keeps the text it read, removed when the script ends, also on an error or
+# an interrupt
+def make_ocr_cache(tempdir)
+  dir = Dir.mktmpdir('xapian_ocr', tempdir)
+  at_exit { FileUtils.rm_rf dir }
+  dir
+end
+
 def find_project(prt)
   project = Project.active.has_module(:repository).find_by(identifier: prt)
   if project
@@ -514,6 +532,7 @@ begin
 
   # Indexing files
   unless only_repos
+    ENV['REDMINE_XAPIAN_OCR_CACHE'] = make_ocr_cache(tempdir) if ocr
     stem_langs.each do |lang|
       filespath = Redmine::Configuration['attachments_storage_path'] || File.join(REDMINE_ROOT, FILES)
       unless File.directory?(filespath)

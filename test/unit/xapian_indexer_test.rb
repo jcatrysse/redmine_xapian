@@ -33,6 +33,7 @@ class XapianIndexerTest < Minitest::Test
   UNZIP_BIN = ['/usr/bin/unzip', '/usr/local/bin/unzip'].find { |f| File.executable?(f) }
   ZIP_BIN = ['/usr/bin/zip', '/usr/local/bin/zip'].find { |f| File.executable?(f) }
   CONVERT_BIN = ['/usr/bin/convert', '/usr/local/bin/convert'].find { |f| File.executable?(f) }
+  OMINDEX_BIN = ['/usr/bin/omindex', '/usr/local/bin/omindex'].find { |f| File.executable?(f) }
   OCR_TOOLS = %w[tesseract convert identify].all? { |t| system('which', t, out: File::NULL, err: File::NULL) }
 
   def setup
@@ -198,8 +199,29 @@ class XapianIndexerTest < Minitest::Test
   def ocr(image, env = {})
     src = File.read(INDEXER, encoding: 'UTF-8')
     filter = Module.new
-    filter.module_eval src[/^OCR_COMMAND = .*?\n(?=OCR_FILTERS)/m]
-    IO.popen(env, ['sh', '-c', filter::OCR_COMMAND.gsub('%f', "'#{image}'")], err: File::NULL, &:read)
+    filter.module_eval src[/^OCR_[A-Z]+ = .*?\n(?=OCR_FILTERS)/m]
+    quoted = "'#{image.gsub("'") { "'\\''" }}'"
+    IO.popen(env, ['sh', '-c', filter::OCR_COMMAND.gsub('%f') { quoted }], err: File::NULL, &:read)
+  end
+
+  # Puts a tesseract in front of the PATH that logs each call and prints a fixed text. It fails while the file "fail"
+  # exists, and removes the cache directory while the file "vanish" exists, as the indexer does when it ends
+  def fake_tesseract
+    FileUtils.mkdir_p File.join(@dir, 'bin')
+    File.write File.join(@dir, 'bin', 'tesseract'), <<~SH
+      #!/bin/sh
+      [ "$1" = stdin ] && cat > /dev/null
+      echo "$*" >> #{File.join(@dir, 'tesseract.log')}
+      [ -f #{File.join(@dir, 'vanish')} ] && rm -rf #{File.join(@dir, 'cache')}
+      [ -f #{File.join(@dir, 'fail')} ] && exit 1
+      echo "ocrtext pass"
+    SH
+    File.chmod 0o755, File.join(@dir, 'bin', 'tesseract')
+    { 'PATH' => "#{@dir}/bin:#{ENV.fetch('PATH', nil)}" }
+  end
+
+  def tesseract_calls
+    File.exist?(File.join(@dir, 'tesseract.log')) ? File.readlines(File.join(@dir, 'tesseract.log')).size : 0
   end
 
   def test_ocr_reads_small_text_in_a_status_bar
@@ -229,5 +251,105 @@ class XapianIndexerTest < Minitest::Test
     assert_equal(1, calls.count { |c| c.include?('small.png[0] -colorspace Gray -resize 200%') })
     assert_equal(0, calls.count { |c| c.include?('large.png[0]') })
     assert_equal(2, calls.count { |c| c.include?('-median 3') })
+  end
+
+  def test_ocr_reads_an_image_once_per_run
+    skip 'tesseract or imagemagick not installed' unless OCR_TOOLS
+
+    image = File.expand_path('../fixtures/files/ocr_status_bar.png', __dir__)
+    uncached = ocr(image)
+    log = File.join(@dir, 'tesseract.log')
+    File.write File.join(@dir, 'tesseract'), <<~SH
+      #!/bin/sh
+      echo "$*" >> #{log}
+      exec #{`which tesseract`.strip} "$@"
+    SH
+    File.chmod 0o755, File.join(@dir, 'tesseract')
+    cache = File.join(@dir, 'cache')
+    FileUtils.mkdir_p cache
+    env = { 'PATH' => "#{@dir}:#{ENV.fetch('PATH', nil)}", 'REDMINE_XAPIAN_OCR_CACHE' => cache }
+    texts = %w[english french dutch].map { ocr(image, env) }
+    assert_equal 3, File.readlines(log).size, 'the image was read more than once'
+    texts.each { |text| assert_equal uncached, text }
+    assert_equal 1, Dir.children(cache).size
+  end
+
+  def test_ocr_cache_is_keyed_on_the_content
+    skip 'imagemagick not installed' unless CONVERT_BIN
+
+    env = fake_tesseract.merge('REDMINE_XAPIAN_OCR_CACHE' => File.join(@dir, 'cache'))
+    FileUtils.mkdir_p File.join(@dir, 'cache')
+    a = File.join(@dir, 'a.png')
+    system CONVERT_BIN, '-size', '20x20', 'xc:white', a, exception: true
+    hostile = File.join(@dir, %q(it's $(touch pwned1)`touch pwned2`;touch pwned3;"x".png))
+    FileUtils.cp a, hostile
+    other = File.join(@dir, 'b.png')
+    system CONVERT_BIN, '-size', '20x20', 'xc:black', other, exception: true
+    [a, hostile, other, a, hostile, other].each { |image| assert_equal "ocrtext pass\n" * 3, ocr(image, env) }
+    assert_nothing_ran
+    assert_equal 6, tesseract_calls, 'two images, three passes each'
+    assert_equal 2, Dir.children(File.join(@dir, 'cache')).size
+  end
+
+  def test_ocr_cache_keeps_complete_reads_only
+    skip 'imagemagick not installed' unless CONVERT_BIN
+
+    env = fake_tesseract.merge('REDMINE_XAPIAN_OCR_CACHE' => File.join(@dir, 'cache'))
+    FileUtils.mkdir_p File.join(@dir, 'cache')
+    image = File.join(@dir, 'image.png')
+    system CONVERT_BIN, '-size', '20x20', 'xc:white', image, exception: true
+    File.write File.join(@dir, 'fail'), ''
+    2.times do
+      assert_equal '', ocr(image, env)
+      assert_equal 1, Process.last_status.exitstatus
+    end
+    assert_empty Dir.children(File.join(@dir, 'cache')), 'a failed read was kept'
+    File.unlink File.join(@dir, 'fail')
+    2.times { assert_equal "ocrtext pass\n" * 3, ocr(image, env) }
+    assert_equal 9, tesseract_calls, 'read again after a failure, then once'
+    File.write File.join(@dir, 'vanish'), ''
+    FileUtils.rm_f Dir.glob(File.join(@dir, 'cache', '*'))
+    assert_equal "ocrtext pass\n" * 3, ocr(image, env), 'the cache was removed while the image was read'
+    assert_predicate Process.last_status, :success?
+  end
+
+  def test_ocr_cache_is_removed_when_the_run_ends
+    src = File.read(INDEXER, encoding: 'UTF-8')
+    start = src.index(/^def make_ocr_cache\b/)
+    assert start, 'make_ocr_cache not found in the indexer'
+    method = src[start..][/\A.*?^end\n/m]
+    { 'exit 0' => 0, 'exit 1' => 1, "raise 'indexing failed'" => 1, "Process.kill('INT', $$); sleep 5" => nil,
+      "Process.kill('TERM', $$); sleep 5" => nil }.each do |ending, status|
+      script = "require 'fileutils'\nrequire 'tmpdir'\n#{method}dir = make_ocr_cache(ARGV[0])\n" \
+               "File.write(File.join(dir, 'x'), 'text')\nputs dir\n$stdout.flush\n#{ending}\n"
+      out = IO.popen([RbConfig.ruby, '-e', script, @dir], err: File::NULL, &:read)
+      assert_equal status, Process.last_status.exitstatus, ending if status
+      assert_match(/xapian_ocr/, out)
+      refute_path_exists out.strip, "cache left behind after #{ending}"
+    end
+  end
+
+  def test_omindex_reads_an_image_once_for_all_languages
+    skip 'omindex or imagemagick not installed' unless OMINDEX_BIN && CONVERT_BIN
+
+    src = File.read(INDEXER, encoding: 'UTF-8')
+    filter = Module.new
+    filter.module_eval src[/^OCR_[A-Z]+ = .*?^end\.freeze\n/m]
+    files = File.join(@dir, 'files')
+    FileUtils.mkdir_p files
+    system CONVERT_BIN, '-size', '20x20', 'xc:white', File.join(files, 'a.png'), exception: true
+    FileUtils.cp File.join(files, 'a.png'), File.join(files, "it's $(touch pwned1)`touch pwned2`;touch pwned3.png")
+    system CONVERT_BIN, '-size', '20x20', 'xc:black', File.join(files, 'b.gif'), exception: true
+    env = fake_tesseract.merge('REDMINE_XAPIAN_OCR_CACHE' => File.join(@dir, 'cache'))
+    FileUtils.mkdir_p File.join(@dir, 'cache')
+    %w[english french dutch].each do |lang|
+      cmd = Shellwords.split("#{OMINDEX_BIN} #{filter::OCR_FILTERS.join(' ')}")
+      cmd.push '-s', lang, '--db', File.join(@dir, lang), files, '--url', '/', '--depth-limit=0'
+      system env, *cmd, out: File::NULL, chdir: @dir, exception: true
+      assert_match(/number of documents = 3/, `xapian-delve #{File.join(@dir, lang).shellescape}`)
+      assert_match(/\bocrtext\b/, `xapian-delve -a #{File.join(@dir, lang).shellescape}`)
+    end
+    assert_nothing_ran
+    assert_equal 6, tesseract_calls, 'two images, three passes each, for three languages'
   end
 end

@@ -144,7 +144,9 @@ xapian_indexer.rb -v -r -p project_identifier1,project_identifier2
 
 With `-o` (`--ocr`) the script reads text in png, jpeg, tiff, gif and bmp files with Tesseract and ImageMagick
 (`apt install tesseract-ocr imagemagick`). Each image is read as it is, as a grey copy enlarged 200% (small screen text,
-only for images up to 4 megapixels) and as a grey de-noised copy (photos). This is done once per stemming language.
+only for images up to 4 megapixels) and as a grey de-noised copy (photos). With several stemming languages, an image
+is read once per run and its text is reused for the other languages; the text is kept in a directory under the
+temporary directory (`-t`), which is removed when the script ends.
 
 Omindex does not read a file again as long as it has not changed, so images read by an older version of the script keep
 their old text. To read them again, reset the databases once, which indexes all files again:
