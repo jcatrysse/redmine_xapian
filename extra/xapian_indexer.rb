@@ -50,28 +50,20 @@ OMINDEX = '/usr/bin/omindex'
 DOCX_FILTER = "--filter='application/vnd.openxmlformats-officedocument.wordprocessingml.document:" \
               'unzip -p %f word/document.xml | sed -e "s/<\\/w:p>/ /g; s/<[^>]*>//g"\''
 
-# With --ocr, text in images is read with Tesseract (apt install tesseract-ocr tesseract-ocr-<lang>
-# imagemagick). OCR runs up to three times and all texts are indexed: on the image as it is, on a
-# grey copy enlarged 200% with a white border, read as a single column (small screen text, status
-# bars at the image edge; only for images up to 4 megapixels, so photos are not enlarged) and on a
-# grey, de-noised copy made by ImageMagick (best for photos).
-OCR_PASSES = '{ tesseract %f - 2>/dev/null; ' \
-             'if [ $(( $(identify -ping -format "%w*%h" %f"[0]" 2>/dev/null || echo 4000001) )) -le 4000000 ]; ' \
-             'then convert %f"[0]" -colorspace Gray -resize 200% -bordercolor white -border 10 png:- 2>/dev/null | ' \
-             'tesseract stdin - --psm 4 2>/dev/null; fi; ' \
-             'convert %f -colorspace Gray -median 3 png:- 2>/dev/null | tesseract stdin - 2>/dev/null; }'
+# With --ocr, text in images is read with Tesseract (apt install tesseract-ocr tesseract-ocr-<lang> imagemagick) by
+# xapian_ocr.sh, next to this script. --ocr-strategy chooses its passes: all reads each image three times, gated once
+# and a second time only when the first read finds words; see xapian_ocr.sh.
+OCR_SCRIPT = File.expand_path('xapian_ocr.sh', __dir__)
+OCR_MIME_TYPES = %w[image/png image/jpeg image/tiff image/gif image/bmp].freeze
 # Omindex runs once per stemming language, so the text read from an image is kept for the rest of the run in the
 # directory REDMINE_XAPIAN_OCR_CACHE, under the SHA-256 of the image's content, and each image is read only once. The
 # text is written to a temporary file and renamed, so a half-written text is never read. A failed read is not kept and
-# keeps its exit status; when the directory is gone (the script has ended) the image is read without it.
-OCR_COMMAND = "o() #{OCR_PASSES}; " \
-              'h=$(sha256sum < %f 2>/dev/null | cut -c1-64); d="$REDMINE_XAPIAN_OCR_CACHE"; c="$d/$h"; ' \
-              'if [ -z "$h" ] || [ ! -d "$d" ]; then o; elif [ -f "$c" ]; then cat "$c"; ' \
-              'else o > "$c.$$"; s=$?; if [ $s -ne 0 ] && [ -d "$d" ]; then rm -f "$c.$$"; exit $s; fi; ' \
-              'mv -f "$c.$$" "$c" 2>/dev/null && cat "$c" 2>/dev/null || o; fi'.freeze
-OCR_FILTERS = %w[image/png image/jpeg image/tiff image/gif image/bmp].map do |mime|
-  "--filter='#{mime}:#{OCR_COMMAND}'"
-end.freeze
+# keeps its exit status; when the directory is gone (the script has ended) the image is read without it. The image is
+# read by the shell function o.
+OCR_CACHE = 'h=$(sha256sum < %f 2>/dev/null | cut -c1-64); d="$REDMINE_XAPIAN_OCR_CACHE"; c="$d/$h"; ' \
+            'if [ -z "$h" ] || [ ! -d "$d" ]; then o; elif [ -f "$c" ]; then cat "$c"; ' \
+            'else o > "$c.$$"; s=$?; if [ $s -ne 0 ] && [ -d "$d" ]; then rm -f "$c.$$"; exit $s; fi; ' \
+            'mv -f "$c.$$" "$c" 2>/dev/null && cat "$c" 2>/dev/null || o; fi'
 
 # Directory containing Xapian databases for omindex (Attachments indexing)
 DBROOTPATH = File.expand_path('file_index', REDMINE_ROOT)
@@ -115,6 +107,9 @@ reset_database = false
 max_size = ''
 docx_filter = true
 ocr = false
+ocr_strategy = 'all'
+ocr_max_side = 2560
+ocr_time_limit = nil # 60 seconds with gated, none with all
 
 MIME_TYPES = {
   'application/pdf' => 'pdf',
@@ -182,6 +177,22 @@ optparse = OptionParser.new do |opts|
     max_size = m
   end
   opts.on('-o', '--ocr', 'read text in images with Tesseract OCR (png, jpeg, tiff, gif, bmp)') { ocr = true }
+  opts.on('--ocr-strategy STRATEGY', %w[all gated],
+          'with -o: all (default) reads each image three times, gated once more only when it finds words') do |s|
+    ocr_strategy = s
+  end
+  opts.on('--ocr-max-side PIXELS', Integer,
+          'with gated: photos are reduced to this size for the second read, default 2560') do |m|
+    raise OptionParser::InvalidArgument, m.to_s unless m.positive?
+
+    ocr_max_side = m
+  end
+  opts.on('--ocr-time-limit SECONDS', Integer,
+          'with -o: time limit per image, 0 for none; default 60 with gated, none with all') do |t|
+    raise OptionParser::InvalidArgument, t.to_s if t.negative?
+
+    ocr_time_limit = t
+  end
   opts.on('--no-docx-filter', "use omindex's own .docx reader instead of unzip + sed") { docx_filter = false }
   opts.separator('')
   opts.separator('Examples:')
@@ -506,7 +517,16 @@ def system_or_raise(command, verbose)
   end
 end
 
-# Creates the directory in which OCR_COMMAND keeps the text it read, removed when the script ends, also on an error or
+# The omindex filters that read images with OCR_SCRIPT, through OCR_CACHE. Without a time limit, gated stops an image
+# after 60 seconds and all does not stop it.
+def ocr_filters(strategy, max_side, time_limit, verbose)
+  time_limit ||= strategy == 'gated' ? 60 : 0
+  script = ['sh', OCR_SCRIPT, '-s', strategy, '-m', max_side.to_s, '-t', time_limit.to_s]
+  script << '-v' if verbose
+  OCR_MIME_TYPES.map { |mime| "--filter=#{mime}:o() { #{script.shelljoin} %f; }; #{OCR_CACHE}" }
+end
+
+# Creates the directory in which OCR_CACHE keeps the text it read, removed when the script ends, also on an error or
 # an interrupt
 def make_ocr_cache(tempdir)
   dir = Dir.mktmpdir('xapian_ocr', tempdir)
@@ -547,8 +567,8 @@ begin
       end
       filters = []
       filters << DOCX_FILTER if docx_filter
-      filters.concat(OCR_FILTERS) if ocr
       cmd = Shellwords.split("#{OMINDEX} #{filters.join(' ')}")
+      cmd.concat ocr_filters(ocr_strategy, ocr_max_side, ocr_time_limit, verbose) if ocr
       cmd.push '-s', lang, '--db', databasepath, filespath, '--url', '/', '--depth-limit=0'
       cmd << '-v' if verbose
       cmd << '--retry-failed' if retry_failed
