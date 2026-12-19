@@ -160,9 +160,15 @@ The reading is done by `extra/xapian_ocr.sh`, which the script runs for each ima
 indexed and the run goes on; with `-v` the script says so. The default is 60 seconds with `gated` and no limit with
 `all`; 0 turns it off. The limit needs `timeout` (coreutils).
 
-Choose `gated` when indexing photos takes too long. On 4 cores, a 12 megapixel photo without text took 9.6 seconds
-with `all` and 2.7 with `gated`, a 12 megapixel photo of a label 7.5 and 2.7 seconds, both with the label's text found,
-and a screenshot 1.2 seconds with both, with the same text. What `gated` can miss is text in an image where the first
+The grey copies are handed to Tesseract uncompressed, as PGM, or as PNG without compression when the image has
+transparency, which Tesseract blends on white itself. Tesseract gets the same pixels as from the compressed PNG copies
+of older versions, so the text is the same; only an enlarged palette gif can now read better. Compressing those PNG
+copies was most of the time ImageMagick took: a 3 megapixel photo went from 4.4 to 2.2 seconds with `all`, a
+12 megapixel photo of a label from 6.9 to 4.8 seconds with `all` and from 2.6 to 1.9 with `gated`.
+
+Choose `gated` when indexing photos takes too long. On 4 cores, a 12 megapixel photo without text took 8.4 seconds
+with `all` and 2.5 with `gated`, a 12 megapixel photo of a label 4.8 and 1.9 seconds, both with the label's text found,
+and a screenshot 1.1 seconds with both, with the same text. What `gated` can miss is text in an image where the first
 read finds no word at all, e.g. a photo with only small or blurred text; try it on a sample of your own images before
 switching:
 

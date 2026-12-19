@@ -448,9 +448,9 @@ class XapianIndexerTest < Minitest::Test
     assert_equal "ocrtext pass\n" * 2, ocr(large, env, strategy: 'gated', max_side: 1500)
     assert_equal 'stdin -', tesseract_log.last
     assert_equal 7, tesseract_calls
-    assert_equal ["#{small}[0] -colorspace Gray -resize 200% -bordercolor white -border 10 png:-",
-                  "#{small} -colorspace Gray -median 3 png:-",
-                  "#{large} -resize 1500x1500> -colorspace Gray -median 3 png:-"], convert_log
+    assert_equal ["#{small}[0] -colorspace Gray -resize 200% -bordercolor white -border 10 -alpha off -depth 8 pgm:-",
+                  "#{small} -colorspace Gray -median 3 -depth 8 pgm:-",
+                  "#{large} -resize 1500x1500> -colorspace Gray -median 3 -depth 8 pgm:-"], convert_log
   end
 
   # Text that only the de-noised copy of a screenshot gives, such as record numbers in a list, is not lost with gated
@@ -574,6 +574,44 @@ class XapianIndexerTest < Minitest::Test
       assert_match(/[a-z]{4}/i, before) unless image.end_with?('noise.jpg')
       assert_equal before, ocr(image), "#{File.basename(image)} is read differently"
     end
+  end
+
+  # A screenshot with a transparent background and half transparent text, a grey scan, and a 16-bit picture
+  def deep_and_transparent_images
+    transparent = File.join(@dir, 'transparent.png')
+    system CONVERT_BIN, '-size', '1100x500', 'xc:none', '-fill', 'black', '-pointsize', '40', '-annotate', '+20+100',
+           'Transparent background 2468', '-fill', '#00008080', '-annotate', '+20+250', 'Half transparent words',
+           "PNG32:#{transparent}", exception: true
+    grey = File.join(@dir, 'grey.png')
+    system CONVERT_BIN, '-size', '1000x400', 'xc:white', '-fill', 'gray30', '-pointsize', '40', '-annotate', '+20+100',
+           'Grey scan of a page 1357', '-colorspace', 'Gray', '-depth', '8', grey, exception: true
+    deep = File.join(@dir, 'deep.png')
+    system CONVERT_BIN, '-size', '1200x500', 'gradient:white-#c0d0e0', '-fill', '#203040', '-pointsize', '40',
+           '-annotate', '+20+100', 'Sixteen bits per sample 9753', '-alpha', 'off', '-depth', '16', deep,
+           exception: true
+    [transparent, grey, deep]
+  end
+
+  # The grey copies are no longer compressed PNG, and Tesseract still reads the same text from them
+  def test_all_reads_deep_and_transparent_images_as_before
+    skip 'tesseract or imagemagick not installed' unless OCR_TOOLS
+
+    transparent, grey, deep = deep_and_transparent_images
+    env = logging_convert
+    [transparent, grey, deep].each do |image|
+      quoted = "'#{image.gsub("'") { "'\\''" }}'"
+      before = IO.popen(['sh', '-c', PASSES_BEFORE_STRATEGIES.gsub('%f') { quoted }], err: File::NULL, &:read)
+      assert_match(/[a-z]{4} [a-z]{4}/i, before)
+      assert_equal before, ocr(image, env), "#{File.basename(image)} is read differently"
+    end
+    enlarged = '[0] -colorspace Gray -resize 200% -bordercolor white -border 10 -alpha off'
+    sixteen = '-channel All -evaluate and 65280 -evaluate multiply 1.00390625 +channel -depth 8 pgm:-'
+    assert_equal ["#{transparent}#{enlarged} -depth 8 pgm:-",
+                  "#{transparent} -colorspace Gray -median 3 -define png:compression-level=0 png:-",
+                  "#{grey}#{enlarged} -depth 8 pgm:-",
+                  "#{grey} -colorspace Gray -median 3 -depth 8 pgm:-",
+                  "#{deep}#{enlarged} #{sixteen}",
+                  "#{deep} -colorspace Gray -median 3 #{sixteen}"], convert_log
   end
 
   def test_omindex_goes_on_after_a_time_limit

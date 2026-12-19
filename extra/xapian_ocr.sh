@@ -71,21 +71,39 @@ check_time() {
   exit 0
 }
 
-small() {
-  [ $(($(run identify -ping -format "%w*%h" "${f}[0]" 2>/dev/null || echo 4000001))) -le 4000000 ]
+# Looks at the first frame: its size, its bits per sample and whether it has an alpha channel. The grey copies are
+# written as 8-bit PGM, which takes a fraction of the time PNG compression takes, with the pixels Tesseract got from
+# the PNG copies used before: libpng keeps the high byte of a 16-bit sample. A copy that keeps an alpha channel stays
+# PNG, uncompressed, as Tesseract blends a PNG's alpha on white itself.
+inspect() {
+  # shellcheck disable=SC2046
+  set -- $(run identify -ping -format "%w %h %z %q %A" "${f}[0]" 2>/dev/null)
+  [ $# -eq 5 ] || set -- 4000001 1 8 8 False
+  pixels=$(($1 * $2))
+  pgm='-depth 8 pgm:-'
+  [ "$3" -gt 8 ] && [ "$4" -eq 16 ] && pgm="-channel All -evaluate and 65280 -evaluate multiply 1.00390625 +channel $pgm"
+  case $5 in False | Undefined) denoised_out=$pgm ;; *) denoised_out='-define png:compression-level=0 png:-' ;; esac
 }
 
+small() {
+  [ "$pixels" -le 4000000 ]
+}
+
+# The white border leaves no transparency
 enlarged() {
-  run convert "${f}[0]" -colorspace Gray -resize 200% -bordercolor white -border 10 png:- 2>/dev/null |
+  # shellcheck disable=SC2086
+  run convert "${f}[0]" -colorspace Gray -resize 200% -bordercolor white -border 10 -alpha off $pgm 2>/dev/null |
     run tesseract stdin - --psm 4 2>/dev/null
 }
 
 # With an argument, the image is reduced first to at most that many pixels a side
 denoised() {
+  # shellcheck disable=SC2086
   if [ -n "$1" ]; then
-    run convert "$f" -resize "${1}x${1}>" -colorspace Gray -median 3 png:- 2>/dev/null | run tesseract stdin - 2>/dev/null
+    run convert "$f" -resize "${1}x${1}>" -colorspace Gray -median 3 $denoised_out 2>/dev/null |
+      run tesseract stdin - 2>/dev/null
   else
-    run convert "$f" -colorspace Gray -median 3 png:- 2>/dev/null | run tesseract stdin - 2>/dev/null
+    run convert "$f" -colorspace Gray -median 3 $denoised_out 2>/dev/null | run tesseract stdin - 2>/dev/null
   fi
 }
 
@@ -99,6 +117,7 @@ confident_words() {
 if [ "$strategy" = all ]; then
   run tesseract "$f" - 2>/dev/null
   check_time
+  inspect
   if small; then
     enlarged
     check_time
@@ -118,6 +137,7 @@ s=$?
 cat "$tmp/text.txt" 2>/dev/null
 check_time
 [ -f "$tmp/text.tsv" ] && [ "$(confident_words "$tmp/text.tsv")" -gt 0 ] || exit $s
+inspect
 if small; then
   enlarged
   check_time
