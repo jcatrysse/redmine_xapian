@@ -324,7 +324,7 @@ def indexing_diff_by_time(databasepath, indexconf, project, repository, time_las
            tempdir, verbose
     end
   rescue StandardError => e
-    my_log "#{repo_name(repository)} encountered an error and will be skipped: #{e.message}", true
+    my_log "#{repo_name(repository)} encountered an error and will be skipped: #{e.message}", verbose, error: true
     raise IndexingError, e.message
   end
 end
@@ -441,7 +441,7 @@ def convert_to_text(fpath, type)
       if Process.last_status.exitstatus <= 1 # 1: warnings only, the member was read
         text += "#{out}\n"
       else
-        my_log "Error: #{fout} not read from #{fpath}", true
+        my_log "Error: #{fout} not read from #{fpath}", true, error: true
       end
     end
   else
@@ -497,13 +497,14 @@ def add_or_update_index(databasepath, indexconf, project, repository, identifier
     itext.unlink
     my_log 'New doc added to xapian database', verbose
   rescue StandardError => e
-    my_log e.message, true
+    my_log e.message, verbose, error: true
   end
 end
 
+# Errors go to stderr, also without -v, so that cron mails them; not with warn, which -W0 silences
 def my_log(text, verbose, error: false)
   if error
-    warn text
+    $stderr.print "#{text}\n"
   elsif verbose
     $stdout.puts text
   end
@@ -569,7 +570,7 @@ begin
     stem_langs.each do |lang|
       filespath = Redmine::Configuration['attachments_storage_path'] || File.join(REDMINE_ROOT, FILES)
       unless File.directory?(filespath)
-        my_log "An error while accessing #{filespath}, exiting...", true
+        my_log "An error while accessing #{filespath}, exiting...", verbose, error: true
         exit 1
       end
       databasepath = File.join(DBROOTPATH, lang)
@@ -595,7 +596,7 @@ begin
   # Indexing repositories
   unless only_files
     unless File.exist?(SCRIPTINDEX)
-      my_log "#{SCRIPTINDEX} does not exist, exiting...", true
+      my_log "#{SCRIPTINDEX} does not exist, exiting...", verbose, error: true
       exit 1
     end
     databasepath = File.join(DBROOTPATH, 'repodb')
@@ -627,7 +628,7 @@ begin
     end
   end
 rescue LoadError => e
-  my_log e.message, true
+  my_log e.message, verbose, error: true
   exit 1
 end
 

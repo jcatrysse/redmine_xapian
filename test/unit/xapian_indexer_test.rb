@@ -25,6 +25,7 @@
 require 'minitest/autorun'
 require 'shellwords'
 require 'fileutils'
+require 'open3'
 require 'pty'
 require 'tmpdir'
 
@@ -630,6 +631,22 @@ class XapianIndexerTest < Minitest::Test
     File.write File.join(@dir, 'bin', 'vips'), "#!/bin/sh\n"
     File.chmod 0o755, File.join(@dir, 'bin', 'vips')
     assert_equal 0, indexer_output(path, '-f', '-o', '-v', tty: true).scan(hint).size, 'with vips'
+  end
+
+  # An error goes to stderr, also without -v and without a terminal, so that cron mails it when stdout goes to
+  # /dev/null; the copy of the indexer finds no Redmine
+  def test_errors_go_to_stderr_from_cron
+    skip 'unzip or zip not installed' unless UNZIP_BIN && ZIP_BIN
+
+    extra = File.join(@dir, 'plugins', 'redmine_xapian', 'extra')
+    FileUtils.mkdir_p extra
+    FileUtils.cp INDEXER, extra
+    out, err, status = Open3.capture3(RbConfig.ruby, File.join(extra, 'xapian_indexer.rb'), '-f', stdin_data: '')
+    assert_equal ['', 1], [out, status.exitstatus]
+    assert_match %r{\Acannot load such file -- .*/config/environment}, err
+    broken = zip_archive('broken', { 'ppt/slides/slide9.xml' => '<a:t>stale</a:t>' })
+    out, err = capture_io { convert('broken.docx', broken, 'docx') }
+    assert_equal ['', "Error: word/document.xml not read from #{File.join(@dir, 'broken.docx')}\n"], [out, err]
   end
 
   # Today's three passes of the script as they were before --ocr-strategy, to compare with "all"
