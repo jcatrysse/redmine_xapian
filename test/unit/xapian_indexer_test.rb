@@ -34,6 +34,7 @@ class XapianIndexerTest < Minitest::Test
   ZIP_BIN = ['/usr/bin/zip', '/usr/local/bin/zip'].find { |f| File.executable?(f) }
   CONVERT_BIN = ['/usr/bin/convert', '/usr/local/bin/convert'].find { |f| File.executable?(f) }
   OMINDEX_BIN = ['/usr/bin/omindex', '/usr/local/bin/omindex'].find { |f| File.executable?(f) }
+  VIPS_BIN = ['/usr/bin/vips', '/usr/local/bin/vips'].find { |f| File.executable?(f) }
   OCR_TOOLS = %w[tesseract convert identify].all? { |t| system('which', t, out: File::NULL, err: File::NULL) }
 
   def setup
@@ -230,12 +231,16 @@ class XapianIndexerTest < Minitest::Test
       echo "$*" >> #{File.join(@dir, 'tesseract.log')}
       [ -f #{File.join(@dir, 'vanish')} ] && rm -rf #{File.join(@dir, 'cache')}
       [ -f #{File.join(@dir, 'fail')} ] && exit 1
-      case "$1" in *slow*) sleep 20 ;; esac
-      [ "$1" = stdin ] && [ -f #{File.join(@dir, 'slow_stdin')} ] && sleep 20
+      case "$1" in *slow*) echo $$ >> #{File.join(@dir, 'slow.pids')}; exec sleep 20 ;; esac
+      [ "$1" = stdin ] && [ -f #{File.join(@dir, 'slow_stdin')} ] && echo $$ >> #{File.join(@dir, 'slow.pids')} &&
+        exec sleep 20
+      [ -f #{File.join(@dir, 'pause')} ] && sleep 1 && [ "$1" != stdin ] && sleep 1
+      text="ocrtext pass"
+      [ -f #{File.join(@dir, 'named')} ] && text="ocrtext $*"
       if [ "$2" = - ]; then
-        echo "ocrtext pass"
+        echo "$text"
       else
-        echo "ocrtext pass" > "$2.txt"
+        echo "$text" > "$2.txt"
         printf 'level\tpage_num\tblock_num\tpar_num\tline_num\tword_num\tleft\ttop\twidth\theight\tconf\ttext\n' > "$2.tsv"
         cat #{File.join(@dir, 'words.tsv')} >> "$2.tsv" 2>/dev/null
       fi
@@ -243,6 +248,18 @@ class XapianIndexerTest < Minitest::Test
     SH
     File.chmod 0o755, File.join(@dir, 'bin', 'tesseract')
     { 'PATH' => "#{@dir}/bin:#{ENV.fetch('PATH', nil)}" }
+  end
+
+  # The pids of the fake tesseracts that slept, of which none may still run
+  def slow_pids
+    File.exist?(File.join(@dir, 'slow.pids')) ? File.readlines(File.join(@dir, 'slow.pids')).map(&:to_i) : []
+  end
+
+  def running?(pid)
+    Process.kill 0, pid
+    true
+  rescue Errno::ESRCH
+    false
   end
 
   # The words the fake tesseract reports in its tsv output, each with its confidence
@@ -279,6 +296,19 @@ class XapianIndexerTest < Minitest::Test
     File.exist?(File.join(@dir, 'convert.log')) ? File.readlines(File.join(@dir, 'convert.log'), chomp: true) : []
   end
 
+  # Gives env a PATH with every command of today's PATH but vips, so that the script takes ImageMagick's median
+  def without_vips(env)
+    novips = File.join(@dir, 'novips')
+    FileUtils.mkdir_p novips
+    ENV.fetch('PATH', '').split(':').each do |dir|
+      Dir.glob(File.join(dir, '*')).each do |command|
+        link = File.join(novips, File.basename(command))
+        File.symlink command, link unless File.basename(command) == 'vips' || File.symlink?(link)
+      end
+    end
+    env.merge('PATH' => "#{@dir}/bin:#{novips}")
+  end
+
   def blank_image(name, size)
     path = File.join(@dir, name)
     system CONVERT_BIN, '-size', size, 'xc:white', path, exception: true
@@ -295,7 +325,7 @@ class XapianIndexerTest < Minitest::Test
   def test_ocr_enlarges_small_images_only
     skip 'imagemagick not installed' unless CONVERT_BIN
 
-    env = logging_convert
+    env = without_vips(logging_convert)
     { 'small.png' => '1000x1000', 'large.png' => '2100x2000' }.each do |name, size|
       ocr blank_image(name, size), env
     end
@@ -433,7 +463,7 @@ class XapianIndexerTest < Minitest::Test
   def test_gated_reads_again_only_after_confident_words
     skip 'imagemagick not installed' unless CONVERT_BIN
 
-    env = fake_tesseract.merge(logging_convert)
+    env = without_vips(fake_tesseract.merge(logging_convert))
     small = blank_image('small.png', '1000x1000')
     large = blank_image('large.png', '2100x2000')
     [small, large].each do |image|
@@ -444,13 +474,13 @@ class XapianIndexerTest < Minitest::Test
     assert_match(%r{\A#{Regexp.escape(small)} \S+/text txt tsv\z}, tesseract_log.first)
     words_found [%w[Serial 96.2]]
     assert_equal "ocrtext pass\n" * 3, ocr(small, env, strategy: 'gated')
-    assert_equal ['stdin - --psm 4', 'stdin -'], tesseract_log.last(2)
+    assert_equal ['stdin -', 'stdin - --psm 4'], tesseract_log.last(2).sort
     assert_equal "ocrtext pass\n" * 2, ocr(large, env, strategy: 'gated', max_side: 1500)
     assert_equal 'stdin -', tesseract_log.last
     assert_equal 7, tesseract_calls
-    assert_equal ["#{small}[0] -colorspace Gray -resize 200% -bordercolor white -border 10 -alpha off -depth 8 pgm:-",
-                  "#{small} -colorspace Gray -median 3 -depth 8 pgm:-",
-                  "#{large} -resize 1500x1500> -colorspace Gray -median 3 -depth 8 pgm:-"], convert_log
+    assert_equal ["#{small} -colorspace Gray -median 3 -depth 8 pgm:-",
+                  "#{small}[0] -colorspace Gray -resize 200% -bordercolor white -border 10 -alpha off -depth 8 pgm:-",
+                  "#{large} -resize 1500x1500> -colorspace Gray -median 3 -depth 8 pgm:-"].sort, convert_log.sort
   end
 
   # Text that only the de-noised copy of a screenshot gives, such as record numbers in a list, is not lost with gated
@@ -494,10 +524,10 @@ class XapianIndexerTest < Minitest::Test
     env = fake_tesseract
     slow = blank_image('slow.png', '20x20')
     started = clock
-    assert_equal '', ocr(slow, env, time_limit: 2, verbose: true)
+    assert_equal "ocrtext pass\n" * 2, ocr(slow, env, time_limit: 2, verbose: true), 'the passes beside the slow one'
     assert_predicate Process.last_status, :success?
     assert_includes @ocr_errors, "xapian_ocr.sh: time limit of 2 s reached, #{slow} not read completely"
-    assert_equal 1, tesseract_calls, 'no pass after the time limit'
+    assert_equal 3, tesseract_calls
     image = blank_image('image.png', '20x20')
     words_found [%w[Serial 96]]
     File.write File.join(@dir, 'slow_stdin'), ''
@@ -507,6 +537,64 @@ class XapianIndexerTest < Minitest::Test
     assert_operator clock - started, :<, 15, 'a pass ran on after the time limit'
     File.unlink File.join(@dir, 'slow_stdin')
     assert_equal "ocrtext pass\n" * 3, ocr(image, env, time_limit: 2)
+  end
+
+  def test_time_limit_stops_every_pass
+    skip 'imagemagick not installed' unless CONVERT_BIN
+
+    env = fake_tesseract
+    File.write File.join(@dir, 'slow_stdin'), ''
+    slow = blank_image('slow.png', '20x20')
+    started = clock
+    assert_equal '', ocr(slow, env, time_limit: 2)
+    assert_predicate Process.last_status, :success?
+    assert_operator clock - started, :<, 10, 'a pass ran on after the time limit'
+    assert_equal 3, slow_pids.size, 'the passes did not run at the same time'
+    assert_empty slow_pids.select { |pid| running?(pid) }, 'a pass still runs'
+  end
+
+  # The first read ends last here, and its text is still printed first
+  def test_passes_run_at_the_same_time_and_print_in_order
+    skip 'imagemagick not installed' unless CONVERT_BIN
+
+    env = fake_tesseract
+    FileUtils.touch [File.join(@dir, 'pause'), File.join(@dir, 'named')]
+    image = blank_image('image.png', '20x20')
+    started = clock
+    assert_equal "ocrtext #{image} -\nocrtext stdin - --psm 4\nocrtext stdin -\n", ocr(image, env)
+    assert_operator clock - started, :<, 3.5, 'the passes ran one after the other'
+    words_found [%w[Serial 96]]
+    assert_match %r{\Aocrtext #{Regexp.escape(image)} \S+/text txt tsv\nocrtext stdin - --psm 4\nocrtext stdin -\n\z},
+                 ocr(image, env, strategy: 'gated')
+  end
+
+  # Puts a vips in front of the PATH that logs each call and runs the real one
+  def logging_vips
+    FileUtils.mkdir_p File.join(@dir, 'bin')
+    File.write File.join(@dir, 'bin', 'vips'), <<~SH
+      #!/bin/sh
+      echo "$*" >> #{File.join(@dir, 'vips.log')}
+      exec #{VIPS_BIN} "$@"
+    SH
+    File.chmod 0o755, File.join(@dir, 'bin', 'vips')
+    { 'PATH' => "#{@dir}/bin:#{ENV.fetch('PATH', nil)}" }
+  end
+
+  # vips takes the median of the de-noised copy when it is installed, and Tesseract reads the same text as with
+  # ImageMagick's; not of a copy with transparency, which vips does not keep
+  def test_vips_takes_the_median_when_installed
+    skip 'tesseract, imagemagick or vips not installed' unless OCR_TOOLS && VIPS_BIN
+
+    transparent, grey, deep = deep_and_transparent_images
+    shot, noise, label = synthetic_images
+    images = [transparent, grey, deep, shot, noise, label]
+    imagemagick = images.map { |image| ocr(image, without_vips({})) }
+    env = logging_convert.merge(logging_vips)
+    assert_equal(imagemagick, images.map { |image| ocr(image, env) })
+    assert_equal ['rank stdin .pgm 3 3 4'] * 4, File.readlines(File.join(@dir, 'vips.log'), chomp: true)
+    assert_includes convert_log, "#{grey} -colorspace Gray -depth 8 pgm:-"
+    png = '-colorspace Gray -median 3 -define png:compression-level=0 png:-'
+    assert_equal ["#{transparent} #{png}", "#{shot} #{png}"], convert_log.grep(/-median/)
   end
 
   # Today's three passes of the script as they were before --ocr-strategy, to compare with "all"
@@ -556,7 +644,7 @@ class XapianIndexerTest < Minitest::Test
     %w[cannot modify configuration settings while scanning channel calibration controller].each do |word|
       assert_includes words, word
     end
-    assert_equal(['stdin - --psm 4', 'stdin -'], tesseract_log.drop(1))
+    assert_equal(['stdin -', 'stdin - --psm 4'], tesseract_log.drop(1).sort)
     assert_equal '', ocr(noise, env, strategy: 'gated').strip
     assert_equal 4, tesseract_calls, 'the photo without text was read once'
     words = ocr(label, env, strategy: 'gated', max_side: 1200).downcase.split(/[^a-z0-9]+/)
@@ -597,7 +685,7 @@ class XapianIndexerTest < Minitest::Test
     skip 'tesseract or imagemagick not installed' unless OCR_TOOLS
 
     transparent, grey, deep = deep_and_transparent_images
-    env = logging_convert
+    env = without_vips(logging_convert)
     [transparent, grey, deep].each do |image|
       quoted = "'#{image.gsub("'") { "'\\''" }}'"
       before = IO.popen(['sh', '-c', PASSES_BEFORE_STRATEGIES.gsub('%f') { quoted }], err: File::NULL, &:read)
@@ -611,7 +699,7 @@ class XapianIndexerTest < Minitest::Test
                   "#{grey}#{enlarged} -depth 8 pgm:-",
                   "#{grey} -colorspace Gray -median 3 -depth 8 pgm:-",
                   "#{deep}#{enlarged} #{sixteen}",
-                  "#{deep} -colorspace Gray -median 3 #{sixteen}"], convert_log
+                  "#{deep} -colorspace Gray -median 3 #{sixteen}"].sort, convert_log.sort
   end
 
   def test_omindex_goes_on_after_a_time_limit
