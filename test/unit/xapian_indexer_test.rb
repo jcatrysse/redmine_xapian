@@ -25,6 +25,7 @@
 require 'minitest/autorun'
 require 'shellwords'
 require 'fileutils'
+require 'pty'
 require 'tmpdir'
 
 # Indexer text conversion test
@@ -595,6 +596,40 @@ class XapianIndexerTest < Minitest::Test
     assert_includes convert_log, "#{grey} -colorspace Gray -depth 8 pgm:-"
     png = '-colorspace Gray -median 3 -define png:compression-level=0 png:-'
     assert_equal ["#{transparent} #{png}", "#{shot} #{png}"], convert_log.grep(/-median/)
+  end
+
+  # Runs a copy of the indexer that finds no Redmine, so it ends after its options, with the given PATH, on a pipe or
+  # on a terminal; returns what it printed
+  def indexer_output(path, *options, tty: false)
+    extra = File.join(@dir, 'plugins', 'redmine_xapian', 'extra')
+    FileUtils.mkdir_p extra
+    FileUtils.cp INDEXER, extra
+    command = [RbConfig.ruby, File.join(extra, 'xapian_indexer.rb'), *options]
+    return IO.popen({ 'PATH' => path }, command, err: %i[child out], &:read) unless tty
+
+    text = +''
+    PTY.spawn({ 'PATH' => path }, *command) do |out, _in, pid|
+      out.each_line { |line| text << line }
+    rescue Errno::EIO
+      nil
+    ensure
+      Process.wait pid
+    end
+    text
+  end
+
+  # The hint is for a person: on a terminal or with -v, not in a run from cron, and once per run
+  def test_indexer_hints_at_vips_where_a_person_reads_it
+    path = without_vips({})['PATH']
+    hint = 'OCR: vips not found; the de-noising pass is faster with it (Debian/Ubuntu: apt install libvips-tools).'
+    assert_equal 1, indexer_output(path, '-f', '-o', '-v').scan(hint).size, 'with -v'
+    assert_equal 1, indexer_output(path, '-f', '-o', tty: true).scan(hint).size, 'on a terminal'
+    assert_equal 0, indexer_output(path, '-f', '-o').scan(hint).size, 'from cron'
+    assert_equal 0, indexer_output(path, '-f', '-v', tty: true).scan(hint).size, 'without -o'
+    FileUtils.mkdir_p File.join(@dir, 'bin')
+    File.write File.join(@dir, 'bin', 'vips'), "#!/bin/sh\n"
+    File.chmod 0o755, File.join(@dir, 'bin', 'vips')
+    assert_equal 0, indexer_output(path, '-f', '-o', '-v', tty: true).scan(hint).size, 'with vips'
   end
 
   # Today's three passes of the script as they were before --ocr-strategy, to compare with "all"

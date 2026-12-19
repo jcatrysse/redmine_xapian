@@ -171,7 +171,8 @@ copies was most of the time ImageMagick took: a 3 megapixel photo went from 4.4 
 
 With vips installed (`apt install libvips-tools`), vips takes the median of the de-noised copy instead of ImageMagick,
 with the same pixels and text, in a fraction of the time (see the timings below). Images with transparency keep
-ImageMagick's median, as vips does not keep their alpha channel.
+ImageMagick's median, as vips does not keep their alpha channel. Without vips, `-o` says so once per run, on stderr,
+but only interactively (stderr is a terminal) or with `-v`, so a run from cron sends no mail for it.
 
 Choose `gated` when indexing photos takes too long. On 4 cores without vips, a 12 megapixel photo without text took
 6.2 seconds with `all` and 2.5 with `gated`, a 12 megapixel photo of a label 5.8 and 1.8 seconds, both with the label's

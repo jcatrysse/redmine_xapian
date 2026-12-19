@@ -526,6 +526,18 @@ def ocr_filters(strategy, max_side, time_limit, verbose)
   OCR_MIME_TYPES.map { |mime| "--filter=#{mime}:o() { #{script.shelljoin} %f; }; #{OCR_CACHE}" }
 end
 
+# Tells a person that xapian_ocr.sh would de-noise faster with vips: at a terminal or with -v, so that a run from cron
+# sends no mail for it. A hint, so it never stops the run. Not with warn, which -W0 on the first line silences.
+def vips_hint(verbose)
+  return unless verbose || $stderr.tty?
+  return if ENV.fetch('PATH', '').split(File::PATH_SEPARATOR).any? { |dir| File.executable?(File.join(dir, 'vips')) }
+
+  $stderr.print 'OCR: vips not found; the de-noising pass is faster with it ' \
+                "(Debian/Ubuntu: apt install libvips-tools).\n"
+rescue SystemCallError, IOError
+  nil
+end
+
 # Creates the directory in which OCR_CACHE keeps the text it read, removed when the script ends, also on an error or
 # an interrupt
 def make_ocr_cache(tempdir)
@@ -544,6 +556,7 @@ def find_project(prt)
   @project = project
 end
 
+vips_hint(verbose) if ocr && !only_repos
 my_log "Trying to load Redmine environment <<#{ENVIRONMENT}>>...", verbose
 
 begin
