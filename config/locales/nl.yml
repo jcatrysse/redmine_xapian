@@ -1,0 +1,24 @@
+# Dutch strings go here for Rails i18n
+nl:
+  label_enable_redmine_xapian: Xapian inschakelen om in bestanden en repositories te zoeken
+  label_index_database: Map met de Xapian-databases
+  text_stemming: "Stel de taal voor woordstammen in, standaard is dat 'english'. Mogelijke waarden: %{languages}"
+  label_stemming_lang: Taal voor woordstammen
+  label_repository_search: Zoeken in repositories inschakelen
+  label_search_languages: Talen voor woordstammen op het zoekscherm
+  label_stemming_strategy: Strategie voor woordstammen
+  label_stem_none: Geen woordstammen
+  label_stem_some: Sommige woordstammen
+  label_stem_all: Alle woordstammen
+  label_default_stemming_lang: Standaardtaal voor woordstammen
+  label_default_stemming_strategy: Standaardstrategie voor woordstammen
+  label_database_error: Databasefout! Configureer Xapian.
+  label_repofile: Repository
+  label_repofile_plural: Repositories
+  text_stemming_info: 'Dit bepaalt hoe de zoekopdracht woorden tot hun stam herleidt. De standaardwaarde is STEM_NONE. Mogelijke waarden: STEM_NONE - geen woordstammen gebruiken, STEM_SOME - op de woordstam zoeken, behalve bij woorden die met een hoofdletter beginnen, die door bepaalde tekens gevolgd worden (nu: ''/@<>=*[{"'') of die gebruikt worden met operatoren die een positie nodig hebben. Woordstammen krijgen het voorvoegsel ''Z''. STEM_ALL - bij alle woorden op de woordstam zoeken (zonder voorvoegsel ''Z'').'
+  text_stemming_note: Woordstammen worden alleen gebruikt voor woorden in probabilistische velden, nooit voor termen van booleaanse filters.
+  label_save_search_scope: Zoekbereik opslaan
+  text_save_search_scope: De zoekopties worden bij een wijziging in de voorkeuren van de gebruiker opgeslagen.
+  label_enable_cjk_ngrams: N-grammen van CJK-tekst genereren
+  text_enable_cjk_ngrams: Als dit aanstaat, worden reeksen CJK-tekens opgesplitst in unigrammen en bigrammen, waarbij de unigrammen de positie bevatten. Andere tekens worden zoals gewoonlijk in woorden opgesplitst. De bijbehorende optie moet ook bij het indexeren gebruikt zijn, bv. XAPIAN_CJK_NGRAM=true ruby plugins/redmine_xapian/extra/xapian_indexer.rb -fv
+  label_file-attachment_plural: Bestanden/bijlagen
