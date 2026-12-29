@@ -81,7 +81,8 @@ module RedmineXapian
           sql = %(
             #{Attachment.table_name}.container_type = 'Issue' AND
             #{Project.table_name}.status = ? AND
-            #{Project.allowed_to_condition(user, :view_issues)}
+            #{Project.allowed_to_condition(user, :view_issues)} AND
+            (#{Issue.visible_condition(user)})
           )
           sql << " AND #{search_data.project_conditions}" if search_data.project_conditions
           Attachment.joins("JOIN #{Issue.table_name} ON #{Attachment.table_name}.container_id = #{Issue.table_name}.id")

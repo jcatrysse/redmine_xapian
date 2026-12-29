@@ -45,4 +45,26 @@ class AttachmentTest < ActiveSupport::TestCase
     )
     assert true
   end
+
+  def test_attachments_of_issues_only_those_of_visible_issues
+    user = User.generate!
+    other = User.generate!
+    project = Project.generate!
+    User.add_to_project user, project, Role.generate!(permissions: [:view_issues], issues_visibility: 'own')
+    mine = attach(Issue.generate!(project: project, author: other, assigned_to: user))
+    attach Issue.generate!(project: project, author: other)
+    assert_equal [mine.id], search_by_name(user)
+    assert_equal 2, search_by_name(@admin).size
+  end
+
+  private
+
+  def attach(container)
+    name = "zzreport-#{SecureRandom.hex(4)}.txt"
+    Attachment.create!(container: container, author: @admin, filename: name, disk_filename: name)
+  end
+
+  def search_by_name(user)
+    Attachment.search_result_ranks_and_ids(['zzreport'], user, nil, { all_words: true, titles_only: true }).map(&:last)
+  end
 end

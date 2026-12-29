@@ -5,6 +5,7 @@ Changelog for Redmine Xapian
 ------------------
 
 * Bug: Search: a search in a project keeps the search types
+* Bug: Search: attachments of issues: only those of visible issues
 
 4.1.2 *2026-11-27*
 ------------------
