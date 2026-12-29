@@ -84,7 +84,7 @@ module RedmineXapian
             @project
           end
 
-        @object_types = Redmine::Search.available_search_types
+        @object_types = Redmine::Search.available_search_types.dup
         if projects_to_search.is_a? Project
           # don't search projects
           @object_types.delete('projects')

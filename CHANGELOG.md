@@ -4,6 +4,8 @@ Changelog for Redmine Xapian
 4.1.3 *????-??-??*
 ------------------
 
+* Bug: Search: a search in a project keeps the search types
+
 4.1.2 *2026-11-27*
 ------------------
     

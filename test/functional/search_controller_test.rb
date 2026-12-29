@@ -40,6 +40,17 @@ class SearchControllerTest < ActionDispatch::IntegrationTest
     assert_response :success
   end
 
+  def test_search_in_a_project_keeps_the_search_types
+    types = Redmine::Search.available_search_types
+    before = types.dup
+    assert_includes before, 'projects'
+    get '/projects/ecookbook/search', params: { q: 'xyz', titles_only: true }
+    assert_response :success
+    assert_equal before, Redmine::Search.available_search_types
+  ensure
+    types.replace(before)
+  end
+
   def test_search_index_stem
     with_settings plugin_redmine_xapian: { 'stem_langs' => %w[english german] } do
       get '/search'
