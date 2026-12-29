@@ -17,34 +17,26 @@
 
 # French strings go here for Rails i18n
 fr:  
-  label_enable_redmine_xapian: Enable xapian engine to allow searches on attachments and repositories
+  label_enable_redmine_xapian: Activer Xapian pour rechercher dans les fichiers et les dépôts
 
-  label_index_database: Directory containing Xapian databases
-  text_stemming: "Set the stemming language, the default is 'english'. Possible values are: %{languages}"  
-  label_stemming_lang: Stemming Language  
-  label_repository_search: Enable repository search
-  label_search_languages: Stemming languages on search screen
-  label_stemming_strategy: Stemming strategy
-  label_stem_none: Stem none
-  label_stem_some: Stem some
-  label_stem_all: Stem all
-  label_default_stemming_lang: Set the default stemming lang
-  label_default_stemming_strategy: Set the default stemming strategy
-  label_database_error: Database error! Please configure Xapian.
+  label_index_database: Répertoire contenant les bases de données Xapian
+  text_stemming: "Définissez la langue de racinisation, par défaut 'english'. Valeurs possibles : %{languages}"
+  label_stemming_lang: Langue de racinisation
+  label_repository_search: Activer la recherche dans les dépôts
+  label_search_languages: Langues de racinisation sur l'écran de recherche
+  label_stemming_strategy: Stratégie de racinisation
+  label_stem_none: Aucune racinisation
+  label_stem_some: Racinisation partielle
+  label_stem_all: Racinisation complète
+  label_default_stemming_lang: Langue de racinisation par défaut
+  label_default_stemming_strategy: Stratégie de racinisation par défaut
+  label_database_error: Erreur de base de données ! Veuillez configurer Xapian.
   label_repofile: Dépôt
   label_repofile_plural: Dépôts
-  text_stemming_info: "This controls how the query parser will apply the stemming algorithm. The default value is
-      STEM_NONE. The possible values are: STEM_NONE -  Don't perform any stemming, STEM_SOME - Search for stemmed forms
-      of terms except for those which start with a capital letter, or are followed by certain characters
-      (currently:'/@<>=*[{\"'), or are used with operators which need positional information. Stemmed terms are prefixed
-      with 'Z', STEM_ALL - Search for stemmed forms of all words (note: no 'Z' prefix is added)."
-  text_stemming_note: Note that the stemming algorithm is only applied to words in probabilistic fields -
-    boolean filter terms are never stemmed.
-  label_save_search_scope: Save the search scope
-  text_save_search_scope: The search options will be saved in the user's preferences when changed.
-  label_enable_cjk_ngrams: Enable generation of n-grams from CJK text
-  text_enable_cjk_ngrams: "With this enabled, spans of CJK characters are split into unigrams and bigrams, with the
-    unigrams carrying positional information. Non-CJK characters are split into words as normal. The corresponding
-    option needs to have been used at index time.
-    e.g: XAPIAN_CJK_NGRAM=true ruby plugins/redmine_xapian/extra/xapian_indexer.rb -fv"
-  label_file-attachment_plural: Fichiers/Fichiers jointes
+  text_stemming_info: 'Ce réglage détermine comment la recherche applique la racinisation. La valeur par défaut est STEM_NONE. Valeurs possibles : STEM_NONE - aucune racinisation, STEM_SOME - rechercher la racine des termes, sauf ceux qui commencent par une majuscule, qui sont suivis de certains caractères (actuellement : ''/@<>=*[{"'') ou qui sont utilisés avec des opérateurs ayant besoin de la position. Les racines ont le préfixe ''Z''. STEM_ALL - rechercher la racine de tous les mots (sans préfixe ''Z'').'
+  text_stemming_note: La racinisation ne s'applique qu'aux mots des champs probabilistes, jamais aux termes des filtres booléens.
+  label_save_search_scope: Enregistrer la portée de la recherche
+  text_save_search_scope: Les options de recherche sont enregistrées dans les préférences de l'utilisateur lorsqu'elles changent.
+  label_enable_cjk_ngrams: Activer la génération de n-grammes à partir du texte CJC
+  text_enable_cjk_ngrams: Si cette option est activée, les suites de caractères CJC sont découpées en unigrammes et bigrammes, les unigrammes contenant la position. Les autres caractères sont découpés en mots comme d'habitude. L'option correspondante doit avoir été utilisée lors de l'indexation, ex. XAPIAN_CJK_NGRAM=true ruby plugins/redmine_xapian/extra/xapian_indexer.rb -fv
+  label_file-attachment_plural: Fichiers/Pièces jointes

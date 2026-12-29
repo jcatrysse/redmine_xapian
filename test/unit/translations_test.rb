@@ -22,6 +22,31 @@ require File.expand_path('../../../../test/test_helper', __dir__)
 # The texts of the languages that are kept complete
 class TranslationsTest < ActiveSupport::TestCase
   LANGUAGES = %w[nl fr de es].freeze
+  TEXTS = {
+    'fr' => {
+      'label_enable_redmine_xapian' => 'Activer Xapian pour rechercher dans les fichiers et les dépôts',
+      'label_index_database' => 'Répertoire contenant les bases de données Xapian',
+      'label_stemming_lang' => 'Langue de racinisation',
+      'label_repository_search' => 'Activer la recherche dans les dépôts'
+    },
+    'de' => {
+      'label_repository_search' => 'Suche in Repositories aktivieren',
+      'label_save_search_scope' => 'Suchbereich speichern',
+      'label_enable_cjk_ngrams' => 'Erzeugung von N-Grammen aus CJK-Text aktivieren'
+    },
+    'es' => {
+      'label_enable_redmine_xapian' => 'Habilitar xapian para búsquedas en ficheros y repositorios',
+      'label_stemming_lang' => 'Idioma de las raíces de palabras',
+      'label_repository_search' => 'Habilitar la búsqueda en repositorios',
+      'label_search_languages' => 'Idiomas de las raíces en la pantalla de búsqueda'
+    }
+  }.freeze
+
+  TEXTS.each do |locale, texts|
+    define_method("test_#{locale}_texts_are_translated") do
+      texts.each { |key, text| assert_equal text, ::I18n.t(key, locale: locale), key }
+    end
+  end
 
   def test_the_languages_have_every_english_text_with_its_interpolations
     wrong = LANGUAGES.index_with { |locale| differences(texts('en'), texts(locale)) }

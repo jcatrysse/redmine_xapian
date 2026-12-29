@@ -22,7 +22,7 @@ de:
   label_index_database: Verzeichnis für den Datenbank-Index
   text_stemming: "Stelle die Stemming Sprache ein, der Standard ist 'english'. Zulässige Werte sind: %{languages}"  
   label_stemming_lang: Stemming Sprache    
-  label_repository_search: Enable repository search
+  label_repository_search: Suche in Repositories aktivieren
   label_search_languages: Zeige die Sprachauswahl für das Stemming in der Suchmaske
   label_stemming_strategy: Stemming-Strategie  
   label_stem_none: Stem abschalten
@@ -33,18 +33,10 @@ de:
   label_database_error: Datenbank Fehler! Bitte konfigurieren sie die Suchengine.
   label_repofile: Repository
   label_repofile_plural: Repositories
-  text_stemming_info: "This controls how the query parser will apply the stemming algorithm. The default value is
-    STEM_NONE. The possible values are: STEM_NONE - Don't perform any stemming, STEM_SOME - Search for stemmed forms
-    of terms except for those which start with a capital letter, or are followed by certain characters
-    (currently:'/@<>=*[{\"'), or are used with operators which need positional information. Stemmed terms are prefixed
-    with 'Z', STEM_ALL - Search for stemmed forms of all words (note: no 'Z' prefix is added)"
-  text_stemming_note: Note that the stemming algorithm is only applied to words in probabilistic fields - boolean filter
-    terms are never stemmed.
-  label_save_search_scope: Save the search scope
-  text_save_search_scope: The search options will be saved in the user's preferences when changed.
-  label_enable_cjk_ngrams: Enable generation of n-grams from CJK text
-  text_enable_cjk_ngrams: "With this enabled, spans of CJK characters are split into unigrams and bigrams, with the
-    unigrams carrying positional information. Non-CJK characters are split into words as normal. The corresponding
-    option needs to have been used at index time.
-    e.g: XAPIAN_CJK_NGRAM=true ruby plugins/redmine_xapian/extra/xapian_indexer.rb -fv"
+  text_stemming_info: 'Legt fest, wie die Suche den Stemming-Algorithmus anwendet. Der Standardwert ist STEM_NONE. Mögliche Werte sind: STEM_NONE - kein Stemming, STEM_SOME - nach dem Wortstamm suchen, außer bei Begriffen, die mit einem Großbuchstaben beginnen, auf die bestimmte Zeichen folgen (derzeit: ''/@<>=*[{"'') oder die mit Operatoren verwendet werden, die eine Position benötigen. Wortstämme erhalten das Präfix ''Z''. STEM_ALL - bei allen Wörtern nach dem Wortstamm suchen (ohne Präfix ''Z'').'
+  text_stemming_note: Das Stemming wird nur auf Wörter in probabilistischen Feldern angewendet, nie auf Begriffe boolescher Filter.
+  label_save_search_scope: Suchbereich speichern
+  text_save_search_scope: Die Suchoptionen werden bei einer Änderung in den Einstellungen des Benutzers gespeichert.
+  label_enable_cjk_ngrams: Erzeugung von N-Grammen aus CJK-Text aktivieren
+  text_enable_cjk_ngrams: Wenn aktiviert, werden Folgen von CJK-Zeichen in Unigramme und Bigramme zerlegt, wobei die Unigramme die Position enthalten. Andere Zeichen werden wie üblich in Wörter zerlegt. Die entsprechende Option muss auch beim Indizieren verwendet worden sein, z. B. XAPIAN_CJK_NGRAM=true ruby plugins/redmine_xapian/extra/xapian_indexer.rb -fv
   label_file-attachment_plural: Dateien/Anhänge

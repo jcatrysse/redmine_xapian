@@ -17,34 +17,26 @@
 
 # Spain strings go here for Rails i18n
 es:
-  label_enable_redmine_xapian: Habilitar xapian para búsquedas en ficheros and repositories
+  label_enable_redmine_xapian: Habilitar xapian para búsquedas en ficheros y repositorios
 
   label_index_database: Directorio que contiene las BD de xapian
-  text_stemming: "Set the stemming language, the default is 'english'. Possible values are: %{languages}"  
-  label_stemming_lang: Stemming Language  
-  label_repository_search: Enable repository search
-  label_search_languages: Stemming languages on search screen
-  label_stemming_strategy: Stemming strategy
-  label_stem_none: Stem none
-  label_stem_some: Stem some
-  label_stem_all: Stem all
-  label_default_stemming_lang: Set default stemming language
-  label_default_stemming_strategy: Set default stemming strategy 
-  label_database_error: Database error! Please configure Xapian.
+  text_stemming: "Establezca el idioma de las raíces de palabras, por defecto 'english'. Valores posibles: %{languages}"
+  label_stemming_lang: Idioma de las raíces de palabras
+  label_repository_search: Habilitar la búsqueda en repositorios
+  label_search_languages: Idiomas de las raíces en la pantalla de búsqueda
+  label_stemming_strategy: Estrategia de raíces de palabras
+  label_stem_none: Ninguna raíz
+  label_stem_some: Algunas raíces
+  label_stem_all: Todas las raíces
+  label_default_stemming_lang: Idioma por defecto de las raíces de palabras
+  label_default_stemming_strategy: Estrategia por defecto de las raíces de palabras
+  label_database_error: ¡Error de la base de datos! Configure Xapian.
   label_repofile: Repositorio
   label_repofile_plural: Repositorios
-  text_stemming_info: "This controls how the query parser will apply the stemming algorithm. The default value is
-      STEM_NONE. The possible values are: STEM_NONE -  Don't perform any stemming, STEM_SOME - Search for stemmed forms
-      of terms except for those which start with a capital letter, or are followed by certain characters
-      (currently:'/@<>=*[{\"'), or are used with operators which need positional information. Stemmed terms are prefixed
-      with 'Z', STEM_ALL - Search for stemmed forms of all words (note: no 'Z' prefix is added)."
-  text_stemming_note: Note that the stemming algorithm is only applied to words in probabilistic fields -
-    boolean filter terms are never stemmed.
-  label_save_search_scope: Save the search scope
-  text_save_search_scope: The search options will be saved in the user's preferences when changed.
-  label_enable_cjk_ngrams: Enable generation of n-grams from CJK text
-  text_enable_cjk_ngrams: "With this enabled, spans of CJK characters are split into unigrams and bigrams, with the
-    unigrams carrying positional information. Non-CJK characters are split into words as normal. The corresponding
-    option needs to have been used at index time.
-    e.g: XAPIAN_CJK_NGRAM=true ruby plugins/redmine_xapian/extra/xapian_indexer.rb -fv"
+  text_stemming_info: 'Determina cómo la búsqueda reduce las palabras a su raíz. El valor por defecto es STEM_NONE. Valores posibles: STEM_NONE - no usar raíces, STEM_SOME - buscar la raíz de los términos, excepto los que empiezan por mayúscula, van seguidos de ciertos caracteres (actualmente: ''/@<>=*[{"'') o se usan con operadores que necesitan la posición. Las raíces llevan el prefijo ''Z''. STEM_ALL - buscar la raíz de todas las palabras (sin el prefijo ''Z'').'
+  text_stemming_note: Las raíces solamente se usan para las palabras de los campos probabilísticos, nunca para los términos de los filtros booleanos.
+  label_save_search_scope: Guardar el ámbito de búsqueda
+  text_save_search_scope: Las opciones de búsqueda se guardan en las preferencias del usuario cuando cambian.
+  label_enable_cjk_ngrams: Habilitar la generación de n-gramas de texto CJK
+  text_enable_cjk_ngrams: Si está habilitado, las secuencias de caracteres CJK se dividen en unigramas y bigramas, y los unigramas llevan la posición. Los demás caracteres se dividen en palabras como siempre. La opción correspondiente debe haberse usado también al indexar, ej. XAPIAN_CJK_NGRAM=true ruby plugins/redmine_xapian/extra/xapian_indexer.rb -fv
   label_file-attachment_plural: Ficheros/Adjuntos
