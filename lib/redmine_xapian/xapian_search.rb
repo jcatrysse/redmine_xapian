@@ -136,8 +136,10 @@ module RedmineXapian
     end
 
     # Turns the Xapian hits into the attachments the user may see. Everything is loaded in batches
-    # (attachments, their issues and projects) and permissions are checked once per project or
-    # issue, instead of several queries per hit (with 1,000 hits that was 4,000-7,000 queries).
+    # (attachments, their issues and projects). Issue.visible decides on all the issues at once, as
+    # for the issue list and the search in issues. An issue it does not return is asked itself: a
+    # plugin may let a user open an issue the lists leave out. The other permissions are checked
+    # once per project.
     def process_attachments(search_data, dochashes)
       user = search_data.user
       names = dochashes.flat_map { |dochash| dochash[:url].split('/') }.uniq
@@ -147,9 +149,13 @@ module RedmineXapian
       samples = {}
       dochashes.each { |dochash| dochash[:url].split('/').each { |name| samples[name] ||= dochash[:sample] } }
       issue_ids = attachments.select { |a| a.container_type == 'Issue' }.map(&:container_id)
-      issue_scope = Issue.where(id: issue_ids).preload(:project, :status)
+      issue_scope = Issue.where(id: issue_ids).preload(:status, project: :enabled_modules)
       issue_scope = issue_scope.open if search_data.options[:open_issues]
       issues = issue_scope.index_by(&:id)
+      visible_ids = Issue.visible(user).where(Project.allowed_to_condition(user, :view_issues))
+                         .where("#{Issue.table_name}.id IN (?)", issues.keys).ids.to_set
+      ActiveRecord::Associations::Preloader.new(records: issues.except(*visible_ids).values,
+                                                associations: %i[author assigned_to]).call
       ActiveRecord::Associations::Preloader.new(records: attachments.reject { |a| a.container_type == 'Issue' },
                                                 associations: :container).call
       project_ids = search_data.projects&.collect(&:id)
@@ -168,12 +174,16 @@ module RedmineXapian
         project = attachment.project
         container_type = attachment[:container_type]
         permission = ContainerTypeHelper.to_permission(container_type)
-        key = [permission, project&.id]
-        container_allowed[key] = user.allowed_to?(permission, project) unless container_allowed.key?(key)
-        allowed = container_allowed[key]
+        allowed = issue && visible_ids.include?(issue.id)
+        unless allowed
+          key = [permission, project&.id]
+          container_allowed[key] = user.allowed_to?(permission, project) unless container_allowed.key?(key)
+          allowed = container_allowed[key]
+        end
         if allowed && container_type == 'Issue'
           unless issue_allowed.key?(issue.id)
-            issue_allowed[issue.id] = issue.visible?(user) && issue_details_visible?(issue, user)
+            visible = visible_ids.include?(issue.id) || issue.visible?(user)
+            issue_allowed[issue.id] = visible && issue_details_visible?(issue, user)
           end
           allowed = issue_allowed[issue.id]
         end

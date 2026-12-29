@@ -57,7 +57,91 @@ class AttachmentTest < ActiveSupport::TestCase
     assert_equal 2, search_by_name(@admin).size
   end
 
+  def test_content_hits_only_those_the_user_may_see
+    open_details true
+    member = User.generate!
+    owner = User.generate!
+    outsider = User.generate!
+    other = User.generate!
+    open_project = Project.generate!(is_public: true)
+    closed_to_others = Project.generate!(is_public: false)
+    archived = Project.generate!(is_public: true)
+    [[member, 'default'], [owner, 'own']].each do |user, visibility|
+      role = Role.generate!(permissions: [:view_issues], issues_visibility: visibility)
+      [open_project, closed_to_others, archived].each { |project| User.add_to_project user, project, role }
+    end
+    Role.non_member.update! permissions: [:view_issues], issues_visibility: 'default'
+    hits = {
+      public: attach(Issue.generate!(project: open_project, author: other)),
+      private: attach(Issue.generate!(project: open_project, author: other, is_private: true)),
+      owned: attach(Issue.generate!(project: open_project, author: other, assigned_to: owner, is_private: true)),
+      inside: attach(Issue.generate!(project: closed_to_others, author: other)),
+      archived: attach(Issue.generate!(project: archived, author: other)),
+      message: attach(Message.create!(board: Board.generate!(project: open_project), subject: 's', content: 'c',
+                                      author: other))
+    }
+    archived.archive
+    names = hits.to_h { |name, attachment| [attachment.id, name] }
+
+    { @admin => %i[public private owned inside message], member => %i[public inside], owner => %i[owned],
+      outsider => %i[public] }.each do |user, expected|
+      assert_equal expected, content_hits(user, hits.values).map { |id| names[id] }, user.login
+      in_project = content_hits(user, hits.values, closed_to_others)
+      assert_equal expected & %i[inside], in_project.map { |id| names[id] }, user.login
+    end
+  end
+
+  # As redmine_view_issue_description does
+  def test_content_hits_follow_a_plugin_that_shows_more_or_less
+    open_details true
+    user = User.generate!
+    project = Project.generate!
+    User.add_to_project user, project, Role.generate!(permissions: [:view_issues], issues_visibility: 'own')
+    seen = Issue.generate!(project: project, author: user)
+    unseen = Issue.generate!(project: project, author: @admin)
+    hits = [seen, unseen].map { |issue| attach(issue) }
+    assert_equal [hits[0].id], content_hits(user, hits)
+
+    Issue.any_instance.stubs(:visible?).returns(true)
+    assert_equal hits.map(&:id), content_hits(user, hits)
+
+    open_details false
+    assert_empty content_hits(user, hits)
+  end
+
+  def test_content_hits_need_view_issues_in_the_project
+    user = User.generate!
+    project = Project.generate!(is_public: false)
+    User.add_to_project user, project, Role.generate!(permissions: [])
+    hit = attach(Issue.generate!(project: project, author: @admin))
+    open_details true
+    Issue.stubs(:visible).returns(Issue.joins(:project))
+    Issue.any_instance.stubs(:visible?).returns(true)
+    assert_empty content_hits(user, [hit])
+  end
+
+  def test_content_hits_cost_the_same_queries_for_two_issues_as_for_eight
+    user = User.generate!
+    project = Project.generate!
+    User.add_to_project user, project, Role.generate!(permissions: [:view_issues], issues_visibility: 'own')
+    hits = Array.new(8) { attach(Issue.generate!(project: project, author: User.generate!)) }
+    content_hits(user, hits) # what a plugin remembers of the user is read here
+    counts = [hits.first(2), hits].map do |list|
+      count = 0
+      counter = ->(*, payload) { count += 1 unless payload[:cached] || payload[:name] == 'SCHEMA' }
+      searcher = User.find(user.id)
+      ActiveSupport::Notifications.subscribed(counter, 'sql.active_record') { assert_empty content_hits(searcher, list) }
+      count
+    end
+    assert_equal counts.first, counts.last
+  end
+
   private
+
+  # The answer of redmine_view_issue_description, whether it is installed or not
+  def open_details(granted)
+    Issue.any_instance.stubs(:detail_access_granted?).returns(granted)
+  end
 
   def attach(container)
     name = "zzreport-#{SecureRandom.hex(4)}.txt"
@@ -66,5 +150,12 @@ class AttachmentTest < ActiveSupport::TestCase
 
   def search_by_name(user)
     Attachment.search_result_ranks_and_ids(['zzreport'], user, nil, { all_words: true, titles_only: true }).map(&:last)
+  end
+
+  # The ids of the attachments left of what the Xapian index returns
+  def content_hits(user, attachments, project = nil)
+    data = RedmineXapian::SearchData.new(Attachment, ['x'], project, {}, user, 'Attachment')
+    found = attachments.map { |attachment| { url: attachment.disk_filename, sample: 'text' } }
+    RedmineXapian::XapianSearchService.send(:process_attachments, data, found).map(&:id).sort
   end
 end
