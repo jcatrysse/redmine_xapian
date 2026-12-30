@@ -104,6 +104,20 @@ class AttachmentTest < ActiveSupport::TestCase
     assert_equal both.created_on.to_i, found.to_h(&:reverse)[both.id]
   end
 
+  # Two users search at the same time: showing the one's results leaves the other's alone
+  def test_text_of_the_file_for_each_user_who_searched
+    file = attach(Issue.generate!(project: Project.generate!))
+    users = [@admin, User.generate!(admin: true)]
+    found = users.map { |user| content_hits(user, [file]) }
+    assert_equal [[file.id], [file.id]], found
+    texts = users.map do |user|
+      User.current = user
+      Attachment.find(file.id).event_description
+    end
+    assert_equal %w[text text], texts
+    assert_not_equal 'text', Attachment.find(file.id).event_description
+  end
+
   # As redmine_view_issue_description does
   def test_content_hits_follow_a_plugin_that_shows_more_or_less
     open_details true

@@ -29,6 +29,8 @@ module RedmineXapian
     def xapian_search(search_data)
       Rails.logger.debug 'XapianSearch::xapian_search'
       xpattachments = []
+      # All languages search the same index of repository files
+      repo_urls = Set.new
       return nil unless RedmineXapian.enable?
 
       stemming_langs = search_data.options[:params][:xapian_stem_langs].presence || ['english']
@@ -80,7 +82,6 @@ module RedmineXapian
         # Display the results.
         Rails.logger.debug { "Matches 1-#{matchset.size} records:" }
         Rails.logger.debug { "Searching for #{search_data.element == 'Repofile' ? 'repofiles' : 'attachments'}" }
-        i = 0
         attachment_hits = []
         matchset.matches.each do |m|
           case search_data.element
@@ -91,11 +92,10 @@ module RedmineXapian
                 sample: Regexp.last_match(2),
                 url: URI::DEFAULT_PARSER.unescape(Regexp.last_match(3))
               }
-              repo_file = process_repo_file(search_data.projects, dochash, search_data.user, i)
-              if repo_file
-                xpattachments << repo_file
-                i += 1
-              end
+              next unless repo_urls.add?(dochash[:url])
+
+              repo_file = process_repo_file(search_data.projects, dochash, search_data.user, xpattachments.size)
+              xpattachments << repo_file if repo_file
             else
               Rails.logger.error "Wrong format of document data: #{m.document.data}"
             end
@@ -195,7 +195,7 @@ module RedmineXapian
         sample = samples[attachment.disk_filename]
         if sample
           Redmine::Search.cache_store.write(
-            "Attachment-#{attachment.id}", sample.encode('UTF-8', invalid: :replace, undef: :replace)
+            "Attachment-#{user.id}-#{attachment.id}", sample.encode('UTF-8', invalid: :replace, undef: :replace)
           )
         end
         result << attachment

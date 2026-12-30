@@ -41,9 +41,10 @@ module RedmineXapian
       # Event methods module
       module EventMethods
         def event_description
-          desc = Redmine::Search.cache_store.fetch("Attachment-#{id}")
+          key = "Attachment-#{User.current.id}-#{id}"
+          desc = Redmine::Search.cache_store.fetch(key)
           if desc
-            Redmine::Search.cache_store.delete("Attachment-#{id}")
+            Redmine::Search.cache_store.delete(key)
           else
             desc = description
           end
