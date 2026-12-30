@@ -34,6 +34,16 @@ class SearchControllerTest < ActionDispatch::IntegrationTest
     assert_response :success
   end
 
+  def test_file_found_by_name_and_by_content_is_listed_and_counted_once
+    attachment = Attachment.create!(container: Issue.find(1), author: User.find(2), filename: 'zzreport.txt',
+                                    disk_filename: 'zzreport.txt')
+    RedmineXapian::XapianSearchService.stubs(:search).returns([[attachment.created_on, attachment.id]])
+    get '/search', params: { q: 'zzreport', attachments: true, titles_only: '' }
+    assert_response :success
+    assert_select '#search-results dt a', text: 'zzreport.txt', count: 1
+    assert_select 'h3', text: 'Results (1)'
+  end
+
   def test_search_without_xapian
     RedmineXapian::XapianSearchService.expects(:search).never
     get '/search', params: { q: 'xyz', attachments: true, titles_only: true }

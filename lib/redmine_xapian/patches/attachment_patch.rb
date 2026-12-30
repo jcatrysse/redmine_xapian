@@ -55,7 +55,8 @@ module RedmineXapian
       module SearchMethods
         def search_result_ranks_and_ids(tokens, user = User.current, projects = nil, options = {})
           r = search(tokens, user, projects, options)
-          r.map { |x| [x[0].to_i, x[1]] }
+          # A file can match by name and by content, and in the index of more than one language
+          r.map { |x| [x[0].to_i, x[1]] }.uniq(&:last)
         end
 
         private

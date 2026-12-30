@@ -5,6 +5,7 @@ Changelog for Redmine Xapian
 ------------------
 
 * New: Search: one query decides which issues of the files found are visible
+* Bug: Search: a file found by name and by content is listed and counted once
 * Bug: Search: a search in a project keeps the search types
 * Bug: Search: attachments of issues: only those of visible issues
 

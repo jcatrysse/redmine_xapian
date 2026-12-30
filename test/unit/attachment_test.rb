@@ -91,6 +91,19 @@ class AttachmentTest < ActiveSupport::TestCase
     end
   end
 
+  def test_file_found_by_name_and_by_content_once
+    project = Project.generate!
+    both = attach(Issue.generate!(project: project))
+    by_content = attach(Issue.generate!(project: project))
+    by_content.update! filename: 'other.txt'
+    # The second hit on the same file: the index of another language
+    hits = [both, by_content, both].map { |attachment| [attachment.reload.created_on, attachment.id] }
+    RedmineXapian::XapianSearchService.stubs(:search).returns(hits)
+    found = Attachment.search_result_ranks_and_ids(['zzreport'], @admin, nil, { all_words: true })
+    assert_equal [both.id, by_content.id], found.map(&:last).sort
+    assert_equal both.created_on.to_i, found.to_h(&:reverse)[both.id]
+  end
+
   # As redmine_view_issue_description does
   def test_content_hits_follow_a_plugin_that_shows_more_or_less
     open_details true
