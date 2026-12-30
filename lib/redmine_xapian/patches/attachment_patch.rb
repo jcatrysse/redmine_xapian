@@ -153,32 +153,6 @@ module RedmineXapian
           results
         end
 
-        def container_url
-          case container.is_a?
-          when Issue
-            issue_path id: container[:id]
-          when WikiPage
-            wiki_path project_id: container.project.identifier, id: container[:title]
-          when Message
-            message_path board_id: container[:board_id], id: container[:id]
-          when Version
-            attachment_path project_id: container[:project_id]
-          end
-        end
-
-        def container_name
-          case container.is_a?
-          when Issue, Message
-            ": #{container[:subject]}"
-          when WikiPage
-            ": #{container[:title]}"
-          when Version
-            ": #{container[:name]}"
-          else
-            ': '
-          end
-        end
-
         def search_options(search_data, search_joins_query)
           search_data.find_options.merge joins: search_joins_query
         end
