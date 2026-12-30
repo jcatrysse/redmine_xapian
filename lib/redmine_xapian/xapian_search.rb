@@ -275,7 +275,7 @@ module RedmineXapian
                       project_id: repository_attachment.project_id, description: repository_attachment.description,
                       repository_id: repository_attachment.repository_id, url: repository_attachment.url,
                       revision: repository_attachment.revision }
-                Redmine::Search.cache_store.write "Repofile-#{user.id}-#{repository_attachment.id}", h.to_s,
+                Redmine::Search.cache_store.write "Repofile-#{user.id}-#{repository_attachment.id}", h,
                                                   expires_in: 1.day
               else
                 Rails.logger.warn 'No projects to search in'

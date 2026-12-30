@@ -82,10 +82,9 @@ class Repofile
     results = []
     ids.each do |id|
       key = "Repofile-#{User.current.id}-#{id}"
-      value = Redmine::Search.cache_store.fetch key
-      next unless value
+      attributes = Redmine::Search.cache_store.fetch key
+      next unless attributes.is_a?(Hash)
 
-      attributes = instance_eval value
       repofile = Repofile.new
       repofile.id = id
       repofile.filename = attributes[:filename]

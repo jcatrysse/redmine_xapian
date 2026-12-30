@@ -51,6 +51,18 @@ class RepofileTest < ActiveSupport::TestCase
     assert_empty Repofile.search_results_from_ids(ids)
   end
 
+  def test_only_a_hash_in_the_cache_is_a_result
+    index 'crane.txt' => 'crane'
+    id = with_index { fetcher('crane').result_ids.first.last }
+    key = "Repofile-#{User.current.id}-#{id}"
+    assert_equal 'crane.txt', Redmine::Search.cache_store.read(key)[:filename]
+
+    marker = File.join(@dir, 'marker')
+    Redmine::Search.cache_store.write key, "File.write(#{marker.inspect}, '') && nil"
+    assert_empty(Repofile.search_results_from_ids([id]))
+    assert_not File.exist?(marker)
+  end
+
   def test_two_searches_of_a_user_keep_their_own_results
     index 'crane.txt' => 'crane', 'quay.txt' => 'quay'
     with_index do
