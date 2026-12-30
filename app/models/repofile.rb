@@ -81,7 +81,7 @@ class Repofile
   def self.search_results_from_ids(ids)
     results = []
     ids.each do |id|
-      key = "Repofile-#{id}"
+      key = "Repofile-#{User.current.id}-#{id}"
       value = Redmine::Search.cache_store.fetch key
       next unless value
 
@@ -95,8 +95,7 @@ class Repofile
       repofile.repository_id = attributes[:repository_id]
       repofile.url = attributes[:url]
       repofile.revision = attributes[:revision]
-      results << repofile
-      Redmine::Search.cache_store.delete key
+      results << repofile if repofile.repository && User.current.allowed_to?(:browse_repository, repofile.project)
     end
     results
   end

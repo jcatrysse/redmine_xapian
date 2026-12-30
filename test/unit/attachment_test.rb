@@ -112,10 +112,26 @@ class AttachmentTest < ActiveSupport::TestCase
     assert_equal [[file.id], [file.id]], found
     texts = users.map do |user|
       User.current = user
-      Attachment.find(file.id).event_description
+      Array.new(2) { shown_text(file) }
     end
-    assert_equal %w[text text], texts
+    assert_equal [%w[text text], %w[text text]], texts
     assert_not_equal 'text', Attachment.find(file.id).event_description
+  end
+
+  def test_text_of_the_file_follows_the_permissions_of_the_user
+    project = Project.generate!(is_public: false)
+    file = attach(Issue.generate!(project: project))
+    User.current = user = User.generate!
+    User.add_to_project user, project, Role.generate!(permissions: [:view_issues])
+    open_details true
+    content_hits user, [file]
+    2.times { assert_equal 'text', shown_text(file) }
+    open_details false
+    assert_not_equal 'text', shown_text(file)
+    open_details true
+    Member.where(user_id: user.id).destroy_all
+    User.current = User.find(user.id)
+    assert_not_equal 'text', shown_text(file)
   end
 
   # As redmine_view_issue_description does
@@ -168,6 +184,11 @@ class AttachmentTest < ActiveSupport::TestCase
   # The answer of redmine_view_issue_description, whether it is installed or not
   def open_details(granted)
     Issue.any_instance.stubs(:detail_access_granted?).returns(granted)
+  end
+
+  # As the search page shows it
+  def shown_text(file)
+    Attachment.search_results_from_ids([file.id]).first.event_description
   end
 
   def attach(container)

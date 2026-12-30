@@ -40,15 +40,10 @@ module RedmineXapian
 
       # Event methods module
       module EventMethods
+        attr_accessor :xapian_sample
+
         def event_description
-          key = "Attachment-#{User.current.id}-#{id}"
-          desc = Redmine::Search.cache_store.fetch(key)
-          if desc
-            Redmine::Search.cache_store.delete(key)
-          else
-            desc = description
-          end
-          desc
+          xapian_sample || description
         end
       end
 
@@ -58,6 +53,16 @@ module RedmineXapian
           r = search(tokens, user, projects, options)
           # A file can match by name and by content, and in the index of more than one language
           r.map { |x| [x[0].to_i, x[1]] }.uniq(&:last)
+        end
+
+        # With the text the index keeps of each file
+        def search_results_from_ids(ids)
+          super.each do |attachment|
+            next unless attachment.visible? &&
+                        XapianSearchService.issue_details_visible?(attachment.container, User.current)
+
+            attachment.xapian_sample = Redmine::Search.cache_store.read("Attachment-#{User.current.id}-#{attachment.id}")
+          end
         end
 
         private

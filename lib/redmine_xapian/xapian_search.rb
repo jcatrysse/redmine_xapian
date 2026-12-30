@@ -94,7 +94,7 @@ module RedmineXapian
               }
               next unless repo_urls.add?(dochash[:url])
 
-              repo_file = process_repo_file(search_data.projects, dochash, search_data.user, xpattachments.size)
+              repo_file = process_repo_file(search_data.projects, dochash, search_data.user)
               xpattachments << repo_file if repo_file
             else
               Rails.logger.error "Wrong format of document data: #{m.document.data}"
@@ -115,6 +115,15 @@ module RedmineXapian
       end
       Rails.logger.debug 'Xapian searched'
       xpattachments.map { |a| [a.created_on, a.id] }
+    end
+
+    # Plugins such as redmine_view_issue_description let some users see an issue in lists but not
+    # open its details (description, notes, attachments). The search must not show them the
+    # attachment's name or a sample of its text either.
+    def issue_details_visible?(issue, user)
+      return true unless issue.respond_to?(:detail_access_granted?)
+
+      issue.detail_access_granted?(user)
     end
 
     private
@@ -195,7 +204,8 @@ module RedmineXapian
         sample = samples[attachment.disk_filename]
         if sample
           Redmine::Search.cache_store.write(
-            "Attachment-#{user.id}-#{attachment.id}", sample.encode('UTF-8', invalid: :replace, undef: :replace)
+            "Attachment-#{user.id}-#{attachment.id}", sample.encode('UTF-8', invalid: :replace, undef: :replace),
+            expires_in: 1.day
           )
         end
         result << attachment
@@ -203,16 +213,7 @@ module RedmineXapian
       result
     end
 
-    # Plugins such as redmine_view_issue_description let some users see an issue in lists but not
-    # open its details (description, notes, attachments). The search must not show them the
-    # attachment's name or a sample of its text either.
-    def issue_details_visible?(issue, user)
-      return true unless issue.respond_to?(:detail_access_granted?)
-
-      issue.detail_access_granted?(user)
-    end
-
-    def process_repo_file(projects, dochash, user, id)
+    def process_repo_file(projects, dochash, user)
       Rails.logger.debug { "Repository file: #{dochash[:url]}" }
       Rails.logger.debug { "Repository date: #{dochash[:date]}" }
       Rails.logger.debug { "Repository sample field: #{dochash[:sample]}" }
@@ -266,14 +267,16 @@ module RedmineXapian
                                                       end
                 end
                 repository_attachment.repository_id = repository.id
-                repository_attachment.id = id
+                # The same file has the same id in every search
+                repository_attachment.id = Digest::SHA256.hexdigest(dochash[:url])[0, 13].hex
                 repository_attachment.url = dochash[:url]
                 repository_attachment.revision = repo_revision
                 h = { filename: repository_attachment.filename, created_on: repository_attachment.created_on.to_s,
                       project_id: repository_attachment.project_id, description: repository_attachment.description,
                       repository_id: repository_attachment.repository_id, url: repository_attachment.url,
                       revision: repository_attachment.revision }
-                Redmine::Search.cache_store.write "Repofile-#{repository_attachment.id}", h.to_s
+                Redmine::Search.cache_store.write "Repofile-#{user.id}-#{repository_attachment.id}", h.to_s,
+                                                  expires_in: 1.day
               else
                 Rails.logger.warn 'No projects to search in'
               end

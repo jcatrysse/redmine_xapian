@@ -29,6 +29,39 @@ class RepofileTest < ActiveSupport::TestCase
     assert_equal %w[before.txt crane.txt], search('calibrate', %w[none english])
   end
 
+  def test_results_are_those_of_the_user_who_searched
+    index 'crane.txt' => 'crane'
+    ids = with_index { fetcher('crane').result_ids.map(&:last) }
+    assert_equal 1, ids.size
+    User.current = User.generate!
+    assert_empty Repofile.search_results_from_ids(ids)
+    User.current = @admin
+    assert_equal %w[crane.txt], Repofile.search_results_from_ids(ids).map(&:filename)
+  end
+
+  def test_results_follow_the_permissions_of_the_user
+    index 'crane.txt' => 'crane'
+    @project.update! is_public: false
+    User.current = user = User.generate!
+    User.add_to_project user, @project, Role.generate!(permissions: [:browse_repository])
+    ids = with_index { fetcher('crane').result_ids.map(&:last) }
+    2.times { assert_equal %w[crane.txt], Repofile.search_results_from_ids(ids).map(&:filename) }
+    Member.where(user_id: user.id).destroy_all
+    User.current = User.find(user.id)
+    assert_empty Repofile.search_results_from_ids(ids)
+  end
+
+  def test_two_searches_of_a_user_keep_their_own_results
+    index 'crane.txt' => 'crane', 'quay.txt' => 'quay'
+    with_index do
+      searches = %w[crane quay].map { |word| fetcher(word).tap(&:result_ids) }
+      2.times do
+        found = searches.map { |search| search.results(0, 10).map(&:filename) }
+        assert_equal [%w[crane.txt], %w[quay.txt]], found
+      end
+    end
+  end
+
   private
 
   def index(files)
@@ -48,11 +81,16 @@ class RepofileTest < ActiveSupport::TestCase
 
   # The files as the search page lists them
   def search(word, languages)
+    with_index { fetcher(word, languages).results(0, 10).map(&:filename).sort }
+  end
+
+  def fetcher(word, languages = ['english'])
+    Redmine::Search::Fetcher.new(word, User.current, %w[repofiles], nil,
+                                 all_words: true, params: { xapian_stem_langs: languages })
+  end
+
+  def with_index(&)
     settings = { 'enable' => '1', 'index_database' => @dir, 'stemming_strategy' => 'STEM_SOME' }
-    with_settings plugin_redmine_xapian: settings do
-      fetcher = Redmine::Search::Fetcher.new(word, @admin, %w[repofiles], nil,
-                                             all_words: true, params: { xapian_stem_langs: languages })
-      fetcher.results(0, 10).map(&:filename).sort
-    end
+    with_settings(plugin_redmine_xapian: settings, &)
   end
 end
