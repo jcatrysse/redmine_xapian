@@ -27,6 +27,8 @@ class SearchControllerTest < ActionDispatch::IntegrationTest
   def setup
     attachment = Attachment.find_by(id: 1)
     @xapian_data = attachment ? [[attachment.created_on, attachment.id]] : []
+    # That plugin shows the attachments of an issue only with this permission
+    Role.find(1).add_permission! :view_issue_description if Redmine::Plugin.installed?(:redmine_view_issue_description)
     post '/login', params: { username: 'jsmith', password: 'jsmith' }
   end
 
