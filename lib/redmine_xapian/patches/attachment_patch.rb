@@ -55,10 +55,11 @@ module RedmineXapian
           r.map { |x| [x[0].to_i, x[1]] }.uniq(&:last)
         end
 
-        # With the text the index keeps of each file
-        def search_results_from_ids(ids)
-          super.each do |attachment|
-            next unless attachment.visible? &&
+        # Gives the files this search found by content the text the index keeps of them
+        def load_xapian_samples(results, tokens, options)
+          hits = Redmine::Search.cache_store.read(XapianSearchService.hits_key(User.current, tokens, options)) || []
+          results.grep(self).each do |attachment|
+            next unless hits.include?(attachment.id) && attachment.visible? &&
                         XapianSearchService.issue_details_visible?(attachment.container, User.current)
 
             attachment.xapian_sample = Redmine::Search.cache_store.read("Attachment-#{User.current.id}-#{attachment.id}")

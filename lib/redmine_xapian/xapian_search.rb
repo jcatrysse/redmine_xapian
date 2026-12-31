@@ -113,8 +113,19 @@ module RedmineXapian
         end
         xpattachments.concat process_attachments(search_data, attachment_hits) if attachment_hits.any?
       end
+      if search_data.element == 'Attachment'
+        Redmine::Search.cache_store.write hits_key(search_data.user, search_data.tokens, search_data.options),
+                                          xpattachments.map(&:id), expires_in: 1.day
+      end
       Rails.logger.debug 'Xapian searched'
       xpattachments.map { |a| [a.created_on, a.id] }
+    end
+
+    # Where the ids of the attachments a search found by content are kept
+    def hits_key(user, tokens, options)
+      search = [tokens, options.values_at(:all_words, :titles_only, :open_issues),
+                (options[:params] || {}).values_at(:id, :scope, :xapian_stem_langs)]
+      "AttachmentHits-#{user.id}-#{Digest::SHA256.hexdigest(search.to_json)}"
     end
 
     # Plugins such as redmine_view_issue_description let some users see an issue in lists but not

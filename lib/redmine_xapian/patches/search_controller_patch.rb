@@ -119,10 +119,12 @@ module RedmineXapian
         # end
         @scope = @object_types if @scope.empty?
 
-        fetcher = Redmine::Search::Fetcher.new(
-          @question, User.current, @scope, projects_to_search,
+        search_options = {
           all_words: @all_words, titles_only: @titles_only, attachments: @search_attachments, open_issues: @open_issues,
           cache: params[:page].present?, params: params.to_unsafe_hash
+        }
+        fetcher = Redmine::Search::Fetcher.new(
+          @question, User.current, @scope, projects_to_search, search_options
         )
 
         if fetcher.tokens.present?
@@ -132,6 +134,9 @@ module RedmineXapian
           @result_pages = Redmine::Pagination::Paginator.new @result_count, @limit, params['page']
           @offset ||= @result_pages.offset
           @results = fetcher.results(@offset, @result_pages.per_page)
+          # Plugin change do
+          Attachment.load_xapian_samples @results, @tokens, search_options
+          # end
         else
           @question = ''
         end
