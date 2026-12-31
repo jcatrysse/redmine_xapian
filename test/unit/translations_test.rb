@@ -17,7 +17,7 @@
 # You should have received a copy of the GNU General Public License along with Redmine Xapian plugin. If not, see
 # <https://www.gnu.org/licenses/>.
 
-require File.expand_path('../../../../test/test_helper', __dir__)
+require File.expand_path('../../../../../test/test_helper', __FILE__)
 
 # The texts of the languages that are kept complete
 class TranslationsTest < ActiveSupport::TestCase
