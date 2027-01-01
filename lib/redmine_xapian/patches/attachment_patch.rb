@@ -58,7 +58,9 @@ module RedmineXapian
         # Gives the files this search found by content the text the index keeps of them
         def load_xapian_samples(results, tokens, options)
           hits = Redmine::Search.cache_store.read(XapianSearchService.hits_key(User.current, tokens, options)) || []
-          results.grep(self).each do |attachment|
+          attachments = results.grep(self)
+          XapianSearchService.preload_containers(attachments)
+          attachments.each do |attachment|
             next unless hits.include?(attachment.id) && attachment.visible? &&
                         XapianSearchService.issue_details_visible?(attachment.container, User.current)
 

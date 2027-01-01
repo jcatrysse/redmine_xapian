@@ -149,7 +149,46 @@ class AttachmentTest < ActiveSupport::TestCase
     assert_equal counts.first, counts.last
   end
 
+  def test_content_hits_in_more_projects_cost_an_administrator_the_same_queries
+    hits = Array.new(8) { attach(wiki_page_of_a_new_project) }
+    content_hits(@admin, hits)
+    counts = [hits.first(2), hits].map do |list|
+      count_queries { assert_equal list.map(&:id), content_hits(User.find(@admin.id), list) }
+    end
+    assert_equal counts.first, counts.last
+  end
+
+  def test_results_in_more_projects_cost_an_administrator_the_same_queries
+    open_details true
+    User.current = @admin
+    [-> { Issue.generate!(project: Project.generate!) }, -> { wiki_page_of_a_new_project }].each do |container|
+      ids = Array.new(8) { attach(container.call).id }
+      Redmine::Search.cache_store.write RedmineXapian::XapianSearchService.hits_key(@admin, ['x'], {}), ids
+      ids.each { |id| Redmine::Search.cache_store.write "Attachment-#{@admin.id}-#{id}", "text #{id}" }
+      counts = [ids.first(2), ids].map do |some|
+        results = Attachment.where(id: some).order(:id).to_a
+        queries = count_queries { Attachment.load_xapian_samples(results, ['x'], {}) }
+        assert_equal(some.map { |id| "text #{id}" }, results.map(&:event_description))
+        queries + count_queries { results.each(&:project) }
+      end
+      assert_equal counts.first, counts.last
+    end
+  end
+
   private
+
+  def wiki_page_of_a_new_project
+    project = Project.generate!
+    wiki = project.wiki || Wiki.create!(project: project, start_page: 'Start')
+    WikiPage.create!(wiki: wiki, title: 'Start')
+  end
+
+  def count_queries(&)
+    count = 0
+    counter = ->(*, payload) { count += 1 unless payload[:cached] || payload[:name] == 'SCHEMA' }
+    ActiveSupport::Notifications.subscribed(counter, 'sql.active_record', &)
+    count
+  end
 
   # The answer of redmine_view_issue_description, whether it is installed or not
   def open_details(granted)

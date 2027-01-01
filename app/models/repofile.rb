@@ -28,6 +28,7 @@ class Repofile
                      project_key: :project_id
 
   attr_accessor :id, :description, :created_on, :project_id, :filename, :repository_id, :url, :revision
+  attr_writer :project, :repository
 
   def event_title
     filename.force_encoding 'UTF-8'
@@ -80,11 +81,11 @@ class Repofile
 
   def self.search_results_from_ids(ids)
     results = []
-    ids.each do |id|
-      key = "Repofile-#{User.current.id}-#{id}"
-      attributes = Redmine::Search.cache_store.fetch key
-      next unless attributes.is_a?(Hash)
-
+    found = ids.index_with { |id| Redmine::Search.cache_store.fetch "Repofile-#{User.current.id}-#{id}" }
+    found.select! { |_, attributes| attributes.is_a?(Hash) }
+    projects = Project.where(id: found.values.pluck(:project_id)).preload(:enabled_modules).index_by(&:id)
+    repositories = Repository.where(id: found.values.pluck(:repository_id)).index_by(&:id)
+    found.each do |id, attributes|
       repofile = Repofile.new
       repofile.id = id
       repofile.filename = attributes[:filename]
@@ -94,6 +95,8 @@ class Repofile
       repofile.repository_id = attributes[:repository_id]
       repofile.url = attributes[:url]
       repofile.revision = attributes[:revision]
+      repofile.project = projects[repofile.project_id]
+      repofile.repository = repositories[repofile.repository_id]
       results << repofile if repofile.repository && User.current.allowed_to?(:browse_repository, repofile.project)
     end
     results

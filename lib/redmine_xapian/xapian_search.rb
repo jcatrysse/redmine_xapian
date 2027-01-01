@@ -31,6 +31,8 @@ module RedmineXapian
       xpattachments = []
       # All languages search the same index of repository files
       repo_urls = Set.new
+      # The project and the repository of the files, by their identifiers in the address
+      repositories = {}
       return nil unless RedmineXapian.enable?
 
       stemming_langs = search_data.options[:params][:xapian_stem_langs].presence || ['english']
@@ -94,7 +96,7 @@ module RedmineXapian
               }
               next unless repo_urls.add?(dochash[:url])
 
-              repo_file = process_repo_file(search_data.projects, dochash, search_data.user)
+              repo_file = process_repo_file(search_data.projects, dochash, search_data.user, repositories)
               xpattachments << repo_file if repo_file
             else
               Rails.logger.error "Wrong format of document data: #{m.document.data}"
@@ -137,6 +139,13 @@ module RedmineXapian
       issue.detail_access_granted?(user)
     end
 
+    # What the files hang on, and what the permissions and the list of results read of its project
+    def preload_containers(attachments)
+      project = { project: :enabled_modules }
+      associations = { container: [:enabled_modules, project, { wiki: project }, { board: project }] }
+      ActiveRecord::Associations::Preloader.new(records: attachments, associations: associations).call
+    end
+
     private
 
     # Each word matches its stemmed form (e.g. "calibrate" also finds "calibration") OR any word
@@ -176,24 +185,23 @@ module RedmineXapian
                          .where("#{Issue.table_name}.id IN (?)", issues.keys).ids.to_set
       ActiveRecord::Associations::Preloader.new(records: issues.except(*visible_ids).values,
                                                 associations: %i[author assigned_to]).call
-      ActiveRecord::Associations::Preloader.new(records: attachments.reject { |a| a.container_type == 'Issue' },
-                                                associations: :container).call
+      preload_containers(attachments.reject { |a| a.container_type == 'Issue' })
       project_ids = search_data.projects&.collect(&:id)
       container_allowed = {}
       issue_allowed = {}
+      permissions = Hash.new { |known, type| known[type] = ContainerTypeHelper.to_permission(type) }
       result = []
       attachments.each do |attachment|
         if attachment.container_type == 'Issue'
           issue = issues[attachment.container_id]
           next unless issue
-
-          attachment.container = issue
         end
-        next unless attachment.container
+        container = issue || attachment.container
+        next unless container
 
-        project = attachment.project
+        project = container.try(:project)
         container_type = attachment[:container_type]
-        permission = ContainerTypeHelper.to_permission(container_type)
+        permission = permissions[container_type]
         allowed = issue && visible_ids.include?(issue.id)
         unless allowed
           key = [permission, project&.id]
@@ -224,7 +232,7 @@ module RedmineXapian
       result
     end
 
-    def process_repo_file(projects, dochash, user)
+    def process_repo_file(projects, dochash, user, repositories)
       Rails.logger.debug { "Repository file: #{dochash[:url]}" }
       Rails.logger.debug { "Repository date: #{dochash[:date]}" }
       Rails.logger.debug { "Repository sample field: #{dochash[:sample]}" }
@@ -246,15 +254,9 @@ module RedmineXapian
                         (Regexp.last_match(5) || '') +
                         (Regexp.last_match(7) || '')
         Rails.logger.debug { "Repository revision: #{repo_revision}" }
-        project = Project.where(identifier: repo_project_identifier).first
+        project, repository = repositories[[repo_project_identifier, repo_identifier]] ||=
+          find_repository(repo_project_identifier, repo_identifier)
         if project
-          repository = if repo_identifier == ''
-                         Repository.where(project_id: project.id).first
-                       else
-                         Repository.where(project_id: project.id, identifier: repo_identifier)
-                                   .or(Repository.where(project_id: project.id, id: repo_identifier))
-                                   .first
-                       end
           if repository
             Rails.logger.debug { "Repository found #{repository.identifier}" }
             projects = [] << projects if projects.is_a?(Project)
@@ -304,6 +306,21 @@ module RedmineXapian
         Rails.logger.error 'Wrong format of the URL'
       end
       repository_attachment
+    end
+
+    # The project and its repository, or nil for the one that is not there
+    def find_repository(project_identifier, identifier)
+      project = Project.where(identifier: project_identifier).first
+      return [nil, nil] unless project
+
+      repository = if identifier == ''
+                     Repository.where(project_id: project.id).first
+                   else
+                     Repository.where(project_id: project.id, identifier: identifier)
+                               .or(Repository.where(project_id: project.id, id: identifier))
+                               .first
+                   end
+      [project, repository]
     end
 
     def get_database_path(xapian_file, stemming_lang)

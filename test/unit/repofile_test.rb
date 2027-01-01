@@ -74,14 +74,52 @@ class RepofileTest < ActiveSupport::TestCase
     end
   end
 
+  # The files of a page of results, from two repositories and a project the user may not browse
+  def test_each_file_has_its_own_repository
+    other = Project.generate!(enabled_module_names: %w[repository])
+    Repository::Subversion.create!(project: other, identifier: 'files', url: 'file:///elsewhere')
+    hidden = Project.generate!(enabled_module_names: %w[repository], is_public: false)
+    Repository::Subversion.create!(project: hidden, identifier: 'files', url: 'file:///hidden')
+    index({ 'crane.txt' => 'crane' }, @project)
+    index({ 'hoist.txt' => 'crane' }, other)
+    index({ 'secret.txt' => 'crane' }, hidden)
+    User.current = user = User.generate!
+    role = Role.generate!(permissions: [:browse_repository])
+    [@project, other].each { |project| User.add_to_project user, project, role }
+    files = with_index { fetcher('crane').results(0, 10) }.sort_by(&:filename)
+    assert_equal %w[crane.txt hoist.txt], files.map(&:filename)
+    assert_equal [@project, other], files.map(&:project)
+    urls = files.map { |file| file.repository.url }
+    assert_equal %w[file:///nowhere file:///elsewhere], urls
+  end
+
+  def test_more_files_cost_the_same_queries
+    index 'crane.txt' => 'crane', 'hook.txt' => 'crane'
+    index((1..8).to_h { |number| ["quay#{number}.txt", 'quay'] })
+    searcher = User.find(@admin.id)
+    counts = with_index do
+      fetcher('crane').results(0, 10)
+      { 'crane' => 2, 'quay' => 8 }.map do |word, size|
+        User.current = searcher
+        count = 0
+        counter = ->(*, payload) { count += 1 unless payload[:cached] || payload[:name] == 'SCHEMA' }
+        ActiveSupport::Notifications.subscribed(counter, 'sql.active_record') do
+          assert_equal size, fetcher(word).results(0, 10).each(&:project).size
+        end
+        count
+      end
+    end
+    assert_equal counts.first, counts.last
+  end
+
   private
 
-  def index(files)
+  def index(files, project = @project)
     database = Xapian::WritableDatabase.new(File.join(@dir, 'repodb'), Xapian::DB_CREATE_OR_OPEN)
     files.each do |name, text|
       document = Xapian::Document.new
       document.data = "date=2026-01-02 03:04:05\nsample=#{text}\n" \
-                      "url=/projects/#{@project.identifier}/repository/files/entry/#{name}\n"
+                      "url=/projects/#{project.identifier}/repository/files/entry/#{name}\n"
       generator = Xapian::TermGenerator.new
       generator.stemmer = Xapian::Stem.new('english')
       generator.document = document

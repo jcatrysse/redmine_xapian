@@ -5,6 +5,7 @@ Changelog for Redmine Xapian
 ------------------
 
 * New: Search: one query decides which issues of the files found are visible
+* New: Search: the projects and repositories of the files found are read once
 * Bug: Search: a file found by name and by content is listed and counted once
 * Bug: Search: a repository file found in more than one language is listed once, and no other file in its place
 * Bug: Search: the text of a file found stays in the results when another user finds the same file
