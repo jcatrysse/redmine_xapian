@@ -38,7 +38,7 @@ class Repofile
     created_on
   end
 
-  def event_url
+  def event_url(_options = {})
     url.force_encoding 'UTF-8'
   end
 

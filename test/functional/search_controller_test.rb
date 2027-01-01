@@ -119,7 +119,71 @@ class SearchControllerTest < ActionDispatch::IntegrationTest
     end
   end
 
+  def test_repository_file_in_the_api
+    with_indexed_repository_files do |project, _hidden|
+      get '/search.json', params: { q: 'crane', repofiles: 1 }
+      assert_response :success
+      result = ActiveSupport::JSON.decode(response.body)['results'].sole
+      assert_equal 'open.txt', result['title']
+      assert_equal "/projects/#{project.identifier}/repository/files/entry/open.txt", result['url']
+      get '/search.xml', params: { q: 'crane', repofiles: 1 }
+      assert_response :success
+      assert_select 'results result title', text: 'open.txt', count: 1
+    end
+  end
+
+  # With the REST API off the key is not read: the answer is the one for anonymous
+  def test_api_gives_the_repository_files_of_the_search_page
+    both = %w[open.txt secret.txt]
+    with_indexed_repository_files do |_project, hidden|
+      User.add_to_project User.find(2), hidden, Role.generate!(permissions: [:browse_repository])
+      { 'admin' => both, 'jsmith' => both, 'someone' => %w[open.txt], nil => %w[open.txt] }.each do |login, names|
+        assert_equal names, files_on_the_page(login), "page for #{login.inspect}"
+        with_settings(rest_api_enabled: '1') { assert_equal names, files_in_the_api(login), "API for #{login.inspect}" }
+        with_settings(rest_api_enabled: '0') { assert_equal %w[open.txt], files_in_the_api(login) }
+      end
+    end
+  end
+
   private
+
+  # A file with the same word in a public project and in a private one
+  def with_indexed_repository_files
+    [Role.non_member, Role.anonymous].each { |role| role.add_permission! :browse_repository }
+    projects = [true, false].map { |open| Project.generate!(is_public: open, enabled_module_names: %w[repository]) }
+    Dir.mktmpdir do |dir|
+      database = Xapian::WritableDatabase.new(File.join(dir, 'repodb'), Xapian::DB_CREATE_OR_OPEN)
+      projects.zip(%w[open.txt secret.txt]) do |project, name|
+        Repository::Subversion.create!(project: project, identifier: 'files', url: 'file:///nowhere')
+        document = Xapian::Document.new
+        document.data = "date=2026-01-02 03:04:05\nsample=crane\n" \
+                        "url=/projects/#{project.identifier}/repository/files/entry/#{name}\n"
+        document.add_term 'crane'
+        database.add_document document
+      end
+      database.close
+      with_settings(plugin_redmine_xapian: { 'enable' => '1', 'index_database' => dir }) { yield(*projects) }
+    end
+  end
+
+  def files_on_the_page(login)
+    session = open_session
+    if login
+      session.post '/login', params: { username: login, password: login == 'someone' ? 'foo' : login }
+      session.assert_response :redirect
+    end
+    session.get '/search', params: { q: 'crane', repofiles: 1 }
+    session.assert_response :success
+    session.css_select('#search-results dt > a').map(&:text).sort
+  end
+
+  def files_in_the_api(login)
+    headers = login ? { 'X-Redmine-API-Key' => User.find_by(login: login).api_key } : {}
+    session = open_session
+    session.get '/search.json', params: { q: 'crane', repofiles: 1 }, headers: headers
+    session.assert_response :success
+    ActiveSupport::JSON.decode(session.response.body)['results'].pluck('title').sort
+  end
 
   # A file that is found by its name and by its content
   def with_indexed_file(&)

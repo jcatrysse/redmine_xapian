@@ -10,6 +10,7 @@ Changelog for Redmine Xapian
 * Bug: Search: a repository file found in more than one language is listed once, and no other file in its place
 * Bug: Search: the text of a file found stays in the results when another user finds the same file
 * Bug: Search: a search in a project keeps the search types
+* Bug: Search: the search API answers also when a repository file is found
 * Bug: Search: attachments of issues: only those of visible issues
 
 4.1.2 *2026-11-27*
